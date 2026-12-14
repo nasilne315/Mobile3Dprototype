@@ -1,0 +1,1 @@
+Place the supplied Quaternius model here as `UAL1_Standard.glb` (the non-root-motion GLB from the archive).
