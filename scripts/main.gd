@@ -8,6 +8,7 @@ const TURN_SPEED := 10.0
 const GRAVITY := 18.0
 
 var move_input := Vector2.ZERO
+var pressed_directions := {"forward": false, "back": false, "left": false, "right": false}
 var run_pressed := false
 var jump_requested := false
 var was_airborne := false
@@ -45,14 +46,13 @@ func _physics_process(delta: float) -> void:
 	right.y = 0.0
 	forward = forward.normalized()
 	right = right.normalized()
-
 	var direction := (right * move_input.x + forward * move_input.y).normalized()
 	var target_speed := RUN_SPEED if run_pressed else WALK_SPEED
+
 	if direction.length() > 0.01:
 		velocity.x = direction.x * target_speed
 		velocity.z = direction.z * target_speed
-		var target := global_position + direction
-		var target_transform := global_transform.looking_at(target, Vector3.UP)
+		var target_transform := global_transform.looking_at(global_position + direction, Vector3.UP)
 		global_transform.basis = global_transform.basis.slerp(target_transform.basis, min(TURN_SPEED * delta, 1.0))
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, WALK_SPEED * 8.0 * delta)
@@ -67,13 +67,14 @@ func _physics_process(delta: float) -> void:
 			jump_phase = "loop"
 	elif jump_phase == "land" and animation_player and not animation_player.is_playing():
 		jump_phase = ""
-	_update_ground_animation()
 
+	_update_ground_animation()
 	camera_pivot.global_position = global_position + Vector3(0.0, 1.35, 0.0)
 
 func _build_world() -> void:
 	var ground_body := StaticBody3D.new()
 	ground_body.name = "Ground"
+	ground_body.position.y = -0.1
 	add_child(ground_body)
 
 	var ground_mesh := MeshInstance3D.new()
@@ -113,7 +114,9 @@ func _build_character() -> void:
 	animation_player = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if animation_player:
 		animation_player.animation_finished.connect(_on_animation_finished)
-		_play_animation("Walk_Loop")
+	else:
+		push_warning("Imported character scene has no AnimationPlayer node.")
+	_play_animation("Walk_Loop")
 
 func _build_camera() -> void:
 	camera_pivot = Node3D.new()
@@ -124,7 +127,7 @@ func _build_camera() -> void:
 	camera = Camera3D.new()
 	camera.name = "ThirdPersonCamera"
 	camera.position = Vector3(0.0, 2.0, 5.5)
-	camera.rotation_degrees = Vector3(-12.0, 180.0, 0.0)
+	camera.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
 	camera.current = true
 	camera.fov = 70.0
 	camera_pivot.add_child(camera)
@@ -147,6 +150,8 @@ func _build_controls() -> void:
 func _make_hold_button(parent: Control, caption: String, top_left: Vector2, bottom_right: Vector2, direction: Vector2, action: String) -> void:
 	var button := Button.new()
 	button.text = caption
+	button.anchor_top = 1.0
+	button.anchor_bottom = 1.0
 	button.position = top_left
 	button.size = bottom_right - top_left
 	button.add_theme_font_size_override("font_size", 22)
@@ -156,35 +161,33 @@ func _make_hold_button(parent: Control, caption: String, top_left: Vector2, bott
 		if action == "run":
 			run_pressed = true
 		else:
-			_set_direction(action, direction)
+			_set_direction(action, true)
 	)
 	button.button_up.connect(func():
 		if action == "run":
 			run_pressed = false
 		else:
-			_set_direction(action, Vector2.ZERO)
+			_set_direction(action, false)
 	)
 
 func _make_action_button(parent: Control, caption: String, top_left: Vector2, bottom_right: Vector2) -> void:
 	var button := Button.new()
 	button.text = caption
-	button.position = top_left
-	button.size = bottom_right - top_left
 	button.anchor_left = 1.0
 	button.anchor_right = 1.0
 	button.anchor_top = 1.0
 	button.anchor_bottom = 1.0
+	button.position = top_left
+	button.size = bottom_right - top_left
 	button.add_theme_font_size_override("font_size", 20)
 	button.modulate = Color(1, 1, 1, 0.88)
 	parent.add_child(button)
 	button.pressed.connect(func(): jump_requested = true)
 
-func _set_direction(action: String, direction: Vector2) -> void:
-	match action:
-		"forward": move_input.y = direction.y if direction.y != 0.0 else 0.0
-		"back": move_input.y = direction.y
-		"left": move_input.x = direction.x
-		"right": move_input.x = direction.x
+func _set_direction(action: String, is_pressed: bool) -> void:
+	pressed_directions[action] = is_pressed
+	move_input.x = float(pressed_directions["right"]) - float(pressed_directions["left"])
+	move_input.y = float(pressed_directions["forward"]) - float(pressed_directions["back"])
 
 func _play_animation(animation_name: String) -> void:
 	if animation_player and animation_player.has_animation(animation_name):
@@ -192,12 +195,12 @@ func _play_animation(animation_name: String) -> void:
 			animation_player.play(animation_name, 0.15)
 
 func _update_ground_animation() -> void:
-	if not is_on_floor() or jump_phase != "":
+	if not is_on_floor() or jump_phase != "" or not animation_player:
 		return
 	if move_input.length() > 0.05:
 		_play_animation("Sprint_Loop" if run_pressed else "Walk_Loop")
-	else:
-		_play_animation("Walk_Loop")
+	elif animation_player.is_playing():
+		animation_player.stop()
 
 func _on_animation_finished(animation_name: StringName) -> void:
 	if animation_name == "Jump_Start" and not is_on_floor():
