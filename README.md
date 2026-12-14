@@ -1,31 +1,32 @@
 # Mobile3DPrototype
 
-Godot 4 third-person mobile character prototype.
+Godot 4 third-person Android character prototype.
 
-## Included in the project
-- Empty 24 × 24 test ground with collision.
-- Third-person follow camera.
-- Character model from the supplied Universal Animation Library GLB.
-- Touch controls: four directional buttons, hold-to-run, and jump.
-- Walk, sprint, jump-start, jump-loop, and jump-land animation selection.
-- Compatibility renderer for older/mobile graphics hardware.
+## Controls
+- Left virtual joystick: move in the direction relative to the camera.
+- Hold the running icon: sprint.
+- Hold the down-arrow icon: crouch/crawl animation if the imported asset contains a matching clip.
+- Tap the up-arrow icon: jump with CharacterBody3D physics.
+- Drag the upper/right screen area: rotate the third-person camera.
+- Desktop test: right mouse drag rotates the camera.
+
+## Character and world
+- Independent world root, static ground, and player CharacterBody3D.
+- 120 × 120 metre ground with collision.
+- Acceleration/deceleration, direction-facing rotation, gravity, floor snapping and jump velocity.
+- Walk/run/jump animation names are resolved by substring to tolerate imported GLB naming prefixes.
+- Crouch/crawl clips are selected only if present in the imported animation library.
+
+## Android export
+One universal APK is configured for both `armeabi-v7a` (32-bit) and `arm64-v8a` (64-bit):
+`build/Mobile3DPrototype-universal.apk`
+
+## Validation status
+The source and export workflow are committed. GitHub Actions performs a headless Godot import/launch validation before export. A successful APK export confirms packaging, not real-device gameplay. Touch controls, camera feel, model scale/orientation and animation mapping still require on-device testing.
 
 ## Character asset
-The trimmed asset is stored at:
 `assets/characters/UAL1_Standard_WalkRunJump.glb`
-
-Animation clips used:
-- `Walk_Loop`
-- `Sprint_Loop`
-- `Jump_Start`
-- `Jump_Loop`
-- `Jump_Land`
-
-## Open
-Open this repository as a Godot 4 project and run `Main.tscn`.
-
-## Important status
-The project files have been added, but this prototype has not yet been run in the Godot editor or tested on a 32-bit Android device. An APK has not been built. Android export still requires a compatible Godot version, Android build template, SDK setup, and a device test.
+The currently bundled trimmed asset includes Walk_Loop, Sprint_Loop, Jump_Start, Jump_Loop and Jump_Land. Crouch/crawl will activate only if matching clips are present in a replacement/full animation asset.
 
 ## License
-The supplied archive identifies the Universal Animation Library as CC0 1.0. See `LICENSE-ASSET.txt`.
+The supplied Universal Animation Library archive identifies the asset as CC0 1.0. See `LICENSE-ASSET.txt`.
