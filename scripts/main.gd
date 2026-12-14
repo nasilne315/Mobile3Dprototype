@@ -25,17 +25,19 @@ func _ready() -> void:
 	_build_controls()
 
 func _physics_process(delta: float) -> void:
+	var started_jump := false
 	# Consume jump input on this frame only. Apply upward velocity before gravity
 	# and move_and_slide so the character actually leaves the floor.
 	if jump_requested:
 		if is_on_floor():
 			velocity.y = JUMP_VELOCITY
+			started_jump = true
 			was_airborne = true
 			jump_phase = "start"
 			_play_animation("Jump_Start")
 		jump_requested = false
 
-	if not is_on_floor():
+	if not is_on_floor() or started_jump:
 		velocity.y -= GRAVITY * delta
 	else:
 		if was_airborne and velocity.y <= 0.0:
