@@ -48,7 +48,9 @@ jobs:
           unzip -q templates.tpz -d templates
           find templates -name 'android_debug.apk' -exec cp {} "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_debug.apk" \;
           find templates -name 'android_release.apk' -exec cp {} "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_release.apk" \;
+          find templates -name 'version.txt' -exec cp {} "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/version.txt" \;
           test -s "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_debug.apk"
+          test -s "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/version.txt"
 
       - name: Configure Android signing and Godot SDK paths
         run: |
