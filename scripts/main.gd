@@ -339,7 +339,7 @@ func _update_locomotion_animation() -> void:
 		return
 	var desired := ""
 	if crouch_pressed:
-		desired = "Crawl" if move_input.length() > 0.15 else "Crouch"
+		desired = "Crouch_Fwd" if move_input.length() > 0.15 else "Crouch_Idle"
 	elif move_input.length() > 0.15:
 		desired = "Sprint" if run_pressed else "Walk"
 	else:
