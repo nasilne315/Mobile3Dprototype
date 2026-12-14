@@ -134,8 +134,11 @@ func _physics_process(delta: float) -> void:
 			_play_animation("Jump_Loop")
 			jump_phase = "loop"
 	elif jump_phase == "start" or jump_phase == "loop":
-		_play_animation("Jump_Land")
-		jump_phase = "land"
+		if _resolve_animation("Jump_Land") != "":
+			_play_animation("Jump_Land")
+			jump_phase = "land"
+		else:
+			jump_phase = ""
 
 	if jump_phase == "land" and animation_player and not animation_player.is_playing():
 		jump_phase = ""
@@ -208,6 +211,7 @@ func _build_player() -> void:
 	var found := model.find_children("*", "AnimationPlayer", true, false)
 	if found.size() > 0:
 		animation_player = found[0] as AnimationPlayer
+		animation_player.animation_finished.connect(_on_animation_finished)
 	else:
 		push_warning("No AnimationPlayer found inside the imported character GLB.")
 	_play_animation("Idle")
@@ -304,9 +308,9 @@ func _control_style(color: Color) -> StyleBoxFlat:
 	return style
 
 func _input(event: InputEvent) -> void:
-	var screen_width := get_viewport().get_visible_rect().size.x
+	var screen_size := get_viewport().get_visible_rect().size
 	if event is InputEventScreenDrag:
-		if event.position.x > screen_width * 0.38:
+		if event.position.x > screen_size.x * 0.38 and event.position.y < screen_size.y - 235.0:
 			camera_yaw -= event.relative.x * 0.006
 			camera_pitch = clamp(camera_pitch - event.relative.y * 0.004, -0.72, 0.22)
 	elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
@@ -345,3 +349,8 @@ func _update_locomotion_animation() -> void:
 		if resolved != "":
 			animation_player.play(resolved, 0.16)
 			last_ground_animation = desired
+
+func _on_animation_finished(animation_name: StringName) -> void:
+	if String(animation_name).to_lower().contains("jump_land"):
+		jump_phase = ""
+		last_ground_animation = ""
