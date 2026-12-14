@@ -1,8 +1,14 @@
-; Minimal Godot project for the requested character animation asset
+; Godot 4 mobile third-person prototype
 config_version=5
 
 [application]
-config/name="Mobile3DPrototype - Character Animations"
+config/name="Mobile3DPrototype"
+run/main_scene="res://Main.tscn"
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
 
 [rendering]
 renderer/rendering_method="gl_compatibility"
