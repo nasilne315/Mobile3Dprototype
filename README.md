@@ -1,20 +1,31 @@
 # Mobile3DPrototype
 
-Minimal Godot 4 project for the supplied Quaternius character asset.
+Godot 4 third-person mobile character prototype.
 
-## Requested animation set
-The intended non-root-motion GLB contains only these clips:
-- `Walk_Loop` — walk
-- `Sprint_Loop` — run
-- `Jump_Start`, `Jump_Loop`, `Jump_Land` — jump sequence
+## Included in the project
+- Empty 24 × 24 test ground with collision.
+- Third-person follow camera.
+- Character model from the supplied Universal Animation Library GLB.
+- Touch controls: four directional buttons, hold-to-run, and jump.
+- Walk, sprint, jump-start, jump-loop, and jump-land animation selection.
+- Compatibility renderer for older/mobile graphics hardware.
 
-No movement controller, joystick, test map, camera system, or unrelated animation clips are part of this scope.
-
-## Asset
-Place the trimmed GLB at:
+## Character asset
+The trimmed asset is stored at:
 `assets/characters/UAL1_Standard_WalkRunJump.glb`
 
-Open this folder in Godot 4 with the Compatibility renderer. Godot imports the GLB and exposes its animation clips through the imported scene.
+Animation clips used:
+- `Walk_Loop`
+- `Sprint_Loop`
+- `Jump_Start`
+- `Jump_Loop`
+- `Jump_Land`
+
+## Open
+Open this repository as a Godot 4 project and run `Main.tscn`.
+
+## Important status
+The project files have been added, but this prototype has not yet been run in the Godot editor or tested on a 32-bit Android device. An APK has not been built. Android export still requires a compatible Godot version, Android build template, SDK setup, and a device test.
 
 ## License
-The supplied archive identifies the Quaternius Universal Animation Library as CC0 1.0. See `LICENSE-ASSET.txt`.
+The supplied archive identifies the Universal Animation Library as CC0 1.0. See `LICENSE-ASSET.txt`.
