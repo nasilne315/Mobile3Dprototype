@@ -70,6 +70,7 @@ func _physics_process(delta: float) -> void:
 
 	_update_ground_animation()
 	camera_pivot.global_position = global_position + Vector3(0.0, 1.35, 0.0)
+	camera_pivot.global_basis = Basis.IDENTITY
 
 func _build_world() -> void:
 	var ground_body := StaticBody3D.new()
