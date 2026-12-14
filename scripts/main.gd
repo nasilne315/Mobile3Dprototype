@@ -1,223 +1,347 @@
-extends CharacterBody3D
+extends Node3D
 
 const CHARACTER_SCENE: PackedScene = preload("res://assets/characters/UAL1_Standard_WalkRunJump.glb")
-const WALK_SPEED := 3.2
-const RUN_SPEED := 6.0
-const JUMP_VELOCITY := 5.2
-const TURN_SPEED := 10.0
-const GRAVITY := 18.0
+const WALK_SPEED := 3.6
+const RUN_SPEED := 6.8
+const CROUCH_SPEED := 1.7
+const JUMP_VELOCITY := 6.2
+const GRAVITY := 19.0
+const TURN_RESPONSE := 12.0
+const WORLD_SIZE := 120.0
 
-var move_input := Vector2.ZERO
-var pressed_directions := {"forward": false, "back": false, "left": false, "right": false}
-var run_pressed := false
-var jump_requested := false
-var was_airborne := false
-var jump_phase := ""
+class VirtualJoystick extends Control:
+	signal changed(value: Vector2)
+	var finger_id := -1
+	var active := false
+	var axis := Vector2.ZERO
+	var knob := Vector2.ZERO
+	var radius := 72.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		custom_minimum_size = Vector2(180, 180)
+		queue_redraw()
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventScreenTouch:
+			if event.pressed and finger_id == -1:
+				finger_id = event.index
+				active = true
+				_update_axis(event.position)
+				accept_event()
+			elif not event.pressed and event.index == finger_id:
+				finger_id = -1
+				active = false
+				axis = Vector2.ZERO
+				knob = Vector2.ZERO
+				changed.emit(axis)
+				queue_redraw()
+				accept_event()
+		elif event is InputEventScreenDrag and active and event.index == finger_id:
+			_update_axis(event.position)
+			accept_event()
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				active = true
+				_update_axis(event.position)
+			else:
+				active = false
+				axis = Vector2.ZERO
+				knob = Vector2.ZERO
+				changed.emit(axis)
+				queue_redraw()
+		elif event is InputEventMouseMotion and active:
+			_update_axis(event.position)
+
+	func _update_axis(local_position: Vector2) -> void:
+		var center := size * 0.5
+		var offset := local_position - center
+		if offset.length() > radius:
+			offset = offset.normalized() * radius
+		knob = offset
+		axis = Vector2(offset.x / radius, -offset.y / radius)
+		if axis.length() > 1.0:
+			axis = axis.normalized()
+		changed.emit(axis)
+		queue_redraw()
+
+	func _draw() -> void:
+		var center := size * 0.5
+		draw_circle(center, radius + 7.0, Color(0.02, 0.03, 0.05, 0.28))
+		draw_circle(center, radius, Color(0.12, 0.15, 0.19, 0.58))
+		draw_arc(center, radius, 0.0, TAU, 48, Color(0.85, 0.9, 1.0, 0.45), 3.0)
+		draw_circle(center + knob, 31.0, Color(0.72, 0.79, 0.9, 0.88))
+		draw_arc(center + knob, 31.0, 0.0, TAU, 32, Color(1, 1, 1, 0.8), 2.0)
+
+var player: CharacterBody3D
 var model: Node3D
 var animation_player: AnimationPlayer
 var camera_pivot: Node3D
 var camera: Camera3D
+var joystick: VirtualJoystick
+var move_input := Vector2.ZERO
+var run_pressed := false
+var crouch_pressed := false
+var jump_requested := false
+var camera_yaw := 0.0
+var camera_pitch := -0.18
+var jump_phase := ""
+var last_ground_animation := ""
 
 func _ready() -> void:
 	_build_world()
-	_build_character()
+	_build_player()
 	_build_camera()
 	_build_controls()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _physics_process(delta: float) -> void:
-	var started_jump := false
-	# Consume jump input on this frame only. Apply upward velocity before gravity
-	# and move_and_slide so the character actually leaves the floor.
-	if jump_requested:
-		if is_on_floor():
-			velocity.y = JUMP_VELOCITY
-			started_jump = true
-			was_airborne = true
-			jump_phase = "start"
-			_play_animation("Jump_Start")
-		jump_requested = false
+	if not is_instance_valid(player):
+		return
 
-	if not is_on_floor() or started_jump:
-		velocity.y -= GRAVITY * delta
+	var on_floor_before_move := player.is_on_floor()
+	if jump_requested and on_floor_before_move and not crouch_pressed:
+		player.velocity.y = JUMP_VELOCITY
+		jump_phase = "start"
+		_play_animation("Jump_Start")
+	jump_requested = false
+
+	if not on_floor_before_move:
+		player.velocity.y -= GRAVITY * delta
+	elif player.velocity.y < 0.0:
+		player.velocity.y = 0.0
+
+	var yaw_forward := Vector3(-sin(camera_yaw), 0.0, -cos(camera_yaw))
+	var yaw_right := Vector3(cos(camera_yaw), 0.0, -sin(camera_yaw))
+	var direction := yaw_right * move_input.x + yaw_forward * move_input.y
+	if direction.length() > 1.0:
+		direction = direction.normalized()
+
+	var target_speed := CROUCH_SPEED if crouch_pressed else (RUN_SPEED if run_pressed else WALK_SPEED)
+	if direction.length() > 0.08:
+		player.velocity.x = direction.x * target_speed
+		player.velocity.z = direction.z * target_speed
+		var target_angle := atan2(-direction.x, -direction.z)
+		player.rotation.y = lerp_angle(player.rotation.y, target_angle, min(TURN_RESPONSE * delta, 1.0))
 	else:
-		if was_airborne and velocity.y <= 0.0:
-			_play_animation("Jump_Land")
-			jump_phase = "land"
-		was_airborne = false
-		if velocity.y < 0.0:
-			velocity.y = 0.0
+		player.velocity.x = move_toward(player.velocity.x, 0.0, WALK_SPEED * 9.0 * delta)
+		player.velocity.z = move_toward(player.velocity.z, 0.0, WALK_SPEED * 9.0 * delta)
 
-	var camera_basis := camera.global_transform.basis
-	var forward := -camera_basis.z
-	var right := camera_basis.x
-	forward.y = 0.0
-	right.y = 0.0
-	forward = forward.normalized()
-	right = right.normalized()
-	var direction := (right * move_input.x + forward * move_input.y).normalized()
-	var target_speed := RUN_SPEED if run_pressed else WALK_SPEED
+	player.move_and_slide()
 
-	if direction.length() > 0.01:
-		velocity.x = direction.x * target_speed
-		velocity.z = direction.z * target_speed
-		var target_transform := global_transform.looking_at(global_position + direction, Vector3.UP)
-		global_transform.basis = global_transform.basis.slerp(target_transform.basis, min(TURN_SPEED * delta, 1.0))
-	else:
-		velocity.x = move_toward(velocity.x, 0.0, WALK_SPEED * 8.0 * delta)
-		velocity.z = move_toward(velocity.z, 0.0, WALK_SPEED * 8.0 * delta)
-
-	move_and_slide()
-
-	if not is_on_floor():
-		was_airborne = true
+	if not player.is_on_floor():
 		if jump_phase == "start" and animation_player and not animation_player.is_playing():
 			_play_animation("Jump_Loop")
 			jump_phase = "loop"
-	elif jump_phase == "land" and animation_player and not animation_player.is_playing():
+	elif jump_phase == "start" or jump_phase == "loop":
+		_play_animation("Jump_Land")
+		jump_phase = "land"
+
+	if jump_phase == "land" and animation_player and not animation_player.is_playing():
 		jump_phase = ""
 
-	_update_ground_animation()
-	camera_pivot.global_position = global_position + Vector3(0.0, 1.35, 0.0)
-	camera_pivot.global_basis = Basis.IDENTITY
+	_update_locomotion_animation()
+	if camera_pivot:
+		camera_pivot.global_position = player.global_position + Vector3(0.0, 1.45, 0.0)
+		camera_pivot.rotation = Vector3(camera_pitch, camera_yaw, 0.0)
 
 func _build_world() -> void:
+	var environment := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = Sky.new()
+	env.sky.sky_material = ProceduralSkyMaterial.new()
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.65, 0.7, 0.8)
+	env.ambient_light_energy = 0.65
+	environment.environment = env
+	add_child(environment)
+
 	var ground_body := StaticBody3D.new()
-	ground_body.name = "Ground"
-	ground_body.position.y = -0.1
+	ground_body.name = "WorldGround"
 	add_child(ground_body)
 
 	var ground_mesh := MeshInstance3D.new()
 	var plane := BoxMesh.new()
-	plane.size = Vector3(24.0, 0.2, 24.0)
+	plane.size = Vector3(WORLD_SIZE, 0.4, WORLD_SIZE)
 	ground_mesh.mesh = plane
+	ground_mesh.position.y = -0.2
 	var ground_material := StandardMaterial3D.new()
-	ground_material.albedo_color = Color(0.34, 0.39, 0.34)
+	ground_material.albedo_color = Color(0.27, 0.36, 0.29)
 	ground_material.roughness = 1.0
 	ground_mesh.material_override = ground_material
 	ground_body.add_child(ground_mesh)
 
 	var ground_collision := CollisionShape3D.new()
 	var ground_shape := BoxShape3D.new()
-	ground_shape.size = Vector3(24.0, 0.2, 24.0)
+	ground_shape.size = Vector3(WORLD_SIZE, 0.4, WORLD_SIZE)
 	ground_collision.shape = ground_shape
+	ground_collision.position.y = -0.2
 	ground_body.add_child(ground_collision)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48.0, -32.0, 0.0)
-	sun.light_energy = 1.1
+	sun.light_energy = 1.15
 	add_child(sun)
 
-func _build_character() -> void:
-	var capsule := CollisionShape3D.new()
-	var shape := CapsuleShape3D.new()
-	shape.radius = 0.34
-	shape.height = 1.8
-	capsule.shape = shape
-	capsule.position.y = 0.9
-	add_child(capsule)
+func _build_player() -> void:
+	player = CharacterBody3D.new()
+	player.name = "Player"
+	player.position = Vector3(0.0, 0.03, 0.0)
+	player.floor_snap_length = 0.25
+	player.floor_max_angle = deg_to_rad(48.0)
+	add_child(player)
+
+	var capsule_collision := CollisionShape3D.new()
+	capsule_collision.name = "PlayerCollision"
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.34
+	capsule.height = 1.8
+	capsule_collision.shape = capsule
+	capsule_collision.position.y = 0.9
+	player.add_child(capsule_collision)
 
 	model = CHARACTER_SCENE.instantiate() as Node3D
-	model.name = "CharacterModel"
-	add_child(model)
+	model.name = "CharacterVisual"
+	player.add_child(model)
 
-	animation_player = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	if animation_player:
-		animation_player.animation_finished.connect(_on_animation_finished)
+	var found := model.find_children("*", "AnimationPlayer", true, false)
+	if found.size() > 0:
+		animation_player = found[0] as AnimationPlayer
 	else:
-		push_warning("Imported character scene has no AnimationPlayer node.")
-	_play_animation("Walk_Loop")
+		push_warning("No AnimationPlayer found inside the imported character GLB.")
+	_play_animation("Idle")
 
 func _build_camera() -> void:
 	camera_pivot = Node3D.new()
 	camera_pivot.name = "CameraPivot"
-	camera_pivot.position = Vector3(0.0, 1.35, 0.0)
 	add_child(camera_pivot)
 
 	camera = Camera3D.new()
 	camera.name = "ThirdPersonCamera"
-	camera.position = Vector3(0.0, 2.0, 5.5)
-	camera.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
+	camera.position = Vector3(0.0, 1.1, 6.2)
+	camera.rotation.x = camera_pitch
+	camera.fov = 72.0
 	camera.current = true
-	camera.fov = 70.0
 	camera_pivot.add_child(camera)
 
 func _build_controls() -> void:
 	var layer := CanvasLayer.new()
-	layer.name = "MobileControls"
+	layer.name = "TouchControls"
 	add_child(layer)
+
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_PASS
 	layer.add_child(root)
 
-	_make_hold_button(root, "▲", Vector2(105, -190), Vector2(175, -125), Vector2(0, 1), "forward")
-	_make_hold_button(root, "▼", Vector2(105, -65), Vector2(175, 0), Vector2(0, -1), "back")
-	_make_hold_button(root, "◀", Vector2(40, -125), Vector2(110, -60), Vector2(-1, 0), "left")
-	_make_hold_button(root, "▶", Vector2(170, -125), Vector2(240, -60), Vector2(1, 0), "right")
-	_make_hold_button(root, "KOŞ", Vector2(40, -255), Vector2(120, -195), Vector2.ZERO, "run")
-	_make_action_button(root, "ZIPLA", Vector2(-145, -125), Vector2(-35, -20))
-
-func _make_hold_button(parent: Control, caption: String, top_left: Vector2, bottom_right: Vector2, direction: Vector2, action: String) -> void:
-	var button := Button.new()
-	button.text = caption
-	# Anchor BOTH vertical edges to the bottom. Setting only anchor_bottom
-	# stretches the button from the top of the screen and blocks gameplay touches.
-	button.anchor_left = 0.0
-	button.anchor_right = 0.0
-	button.anchor_top = 1.0
-	button.anchor_bottom = 1.0
-	button.position = top_left
-	button.size = bottom_right - top_left
-	button.add_theme_font_size_override("font_size", 22)
-	button.modulate = Color(1, 1, 1, 0.82)
-	parent.add_child(button)
-	button.button_down.connect(func():
-		if action == "run":
-			run_pressed = true
-		else:
-			_set_direction(action, true)
-	)
-	button.button_up.connect(func():
-		if action == "run":
-			run_pressed = false
-		else:
-			_set_direction(action, false)
+	joystick = VirtualJoystick.new()
+	joystick.name = "MovementJoystick"
+	joystick.anchor_left = 0.0
+	joystick.anchor_right = 0.0
+	joystick.anchor_top = 1.0
+	joystick.anchor_bottom = 1.0
+	joystick.position = Vector2(28.0, -208.0)
+	root.add_child(joystick)
+	joystick.changed.connect(func(value: Vector2) -> void:
+		move_input = value
 	)
 
-func _make_action_button(parent: Control, caption: String, top_left: Vector2, bottom_right: Vector2) -> void:
+	_add_hold_button(root, "🏃", Vector2(-205.0, -205.0), Vector2(-125.0, -125.0), true)
+	_add_hold_button(root, "⬇", Vector2(-205.0, -112.0), Vector2(-125.0, -32.0), false)
+	_add_jump_button(root)
+
+func _add_hold_button(parent: Control, symbol: String, top_left: Vector2, bottom_right: Vector2, is_run: bool) -> void:
 	var button := Button.new()
-	button.text = caption
+	button.text = symbol
 	button.anchor_left = 1.0
 	button.anchor_right = 1.0
 	button.anchor_top = 1.0
 	button.anchor_bottom = 1.0
 	button.position = top_left
 	button.size = bottom_right - top_left
-	button.add_theme_font_size_override("font_size", 20)
-	button.modulate = Color(1, 1, 1, 0.88)
+	button.add_theme_font_size_override("font_size", 34)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_stylebox_override("normal", _control_style(Color(0.08, 0.1, 0.14, 0.78)))
+	button.add_theme_stylebox_override("pressed", _control_style(Color(0.28, 0.38, 0.52, 0.95)))
 	parent.add_child(button)
-	button.pressed.connect(func(): jump_requested = true)
+	if is_run:
+		button.button_down.connect(func() -> void: run_pressed = true)
+		button.button_up.connect(func() -> void: run_pressed = false)
+	else:
+		button.button_down.connect(func() -> void: crouch_pressed = true)
+		button.button_up.connect(func() -> void: crouch_pressed = false)
 
-func _set_direction(action: String, is_pressed: bool) -> void:
-	pressed_directions[action] = is_pressed
-	move_input.x = float(pressed_directions["right"]) - float(pressed_directions["left"])
-	move_input.y = float(pressed_directions["forward"]) - float(pressed_directions["back"])
+func _add_jump_button(parent: Control) -> void:
+	var button := Button.new()
+	button.name = "JumpButton"
+	button.text = "⬆"
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.anchor_top = 1.0
+	button.anchor_bottom = 1.0
+	button.position = Vector2(-112.0, -142.0)
+	button.size = Vector2(92.0, 92.0)
+	button.add_theme_font_size_override("font_size", 42)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_stylebox_override("normal", _control_style(Color(0.12, 0.28, 0.48, 0.84)))
+	button.add_theme_stylebox_override("pressed", _control_style(Color(0.22, 0.48, 0.75, 0.98)))
+	parent.add_child(button)
+	button.button_down.connect(func() -> void: jump_requested = true)
 
-func _play_animation(animation_name: String) -> void:
-	if animation_player and animation_player.has_animation(animation_name):
-		if animation_player.current_animation != animation_name:
-			animation_player.play(animation_name, 0.15)
+func _control_style(color: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.corner_radius_top_left = 24
+	style.corner_radius_top_right = 24
+	style.corner_radius_bottom_left = 24
+	style.corner_radius_bottom_right = 24
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.85, 0.9, 1.0, 0.38)
+	return style
 
-func _update_ground_animation() -> void:
-	if not is_on_floor() or jump_phase != "" or not animation_player:
+func _input(event: InputEvent) -> void:
+	var screen_width := get_viewport().get_visible_rect().size.x
+	if event is InputEventScreenDrag:
+		if event.position.x > screen_width * 0.38:
+			camera_yaw -= event.relative.x * 0.006
+			camera_pitch = clamp(camera_pitch - event.relative.y * 0.004, -0.72, 0.22)
+	elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		camera_yaw -= event.relative.x * 0.006
+		camera_pitch = clamp(camera_pitch - event.relative.y * 0.004, -0.72, 0.22)
+
+func _play_animation(query: String) -> void:
+	if not animation_player:
 		return
-	if move_input.length() > 0.05:
-		_play_animation("Sprint_Loop" if run_pressed else "Walk_Loop")
-	elif animation_player.is_playing():
-		animation_player.stop()
+	var target := _resolve_animation(query)
+	if target == "":
+		return
+	if animation_player.current_animation != target:
+		animation_player.play(target, 0.12)
 
-func _on_animation_finished(animation_name: StringName) -> void:
-	if animation_name == "Jump_Start" and not is_on_floor():
-		_play_animation("Jump_Loop")
-		jump_phase = "loop"
-	elif animation_name == "Jump_Land":
-		jump_phase = ""
+func _resolve_animation(query: String) -> String:
+	if not animation_player:
+		return ""
+	for animation_name in animation_player.get_animation_list():
+		if String(animation_name).to_lower().contains(query.to_lower()):
+			return String(animation_name)
+	return ""
+
+func _update_locomotion_animation() -> void:
+	if not animation_player or not player.is_on_floor() or jump_phase != "":
+		return
+	var desired := ""
+	if crouch_pressed:
+		desired = "Crawl" if move_input.length() > 0.15 else "Crouch"
+	elif move_input.length() > 0.15:
+		desired = "Sprint" if run_pressed else "Walk"
+	else:
+		desired = "Idle"
+	if desired != last_ground_animation:
+		var resolved := _resolve_animation(desired)
+		if resolved != "":
+			animation_player.play(resolved, 0.16)
+			last_ground_animation = desired
