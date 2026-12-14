@@ -1,31 +1,20 @@
-# Mobile 3D Prototype
+# Mobile3DPrototype
 
-Godot 4 third-person mobile prototype targeting older Android devices.
+Minimal Godot 4 project for the supplied Quaternius character asset.
 
-## Features
-- Lightweight 3D test area using the Compatibility renderer.
-- Third-person camera with touch-drag look.
-- On-screen movement joystick and jump button.
-- Keyboard support for desktop testing.
-- Optional Quaternius Universal Animation Library character import.
+## Requested animation set
+The intended non-root-motion GLB contains only these clips:
+- `Walk_Loop` — walk
+- `Sprint_Loop` — run
+- `Jump_Start`, `Jump_Loop`, `Jump_Land` — jump sequence
 
-## Add the character
-The supplied archive identifies the Universal Animation Library as CC0 1.0. Extract the **non-root-motion** file:
-`Unreal-Godot/UAL1_Standard.glb`
+No movement controller, joystick, test map, camera system, or unrelated animation clips are part of this scope.
 
-Upload it to this repository at:
-`assets/characters/UAL1_Standard.glb`
+## Asset
+Place the trimmed GLB at:
+`assets/characters/UAL1_Standard_WalkRunJump.glb`
 
-Until that binary file is added, the project displays a capsule placeholder.
+Open this folder in Godot 4 with the Compatibility renderer. Godot imports the GLB and exposes its animation clips through the imported scene.
 
-## Run
-Open this folder in Godot 4.3 or newer and press Play.
-
-## Android
-GitHub Actions is configured to export a debug APK for 32-bit ARM (`armeabi-v7a`). The APK is not considered device-tested until installed and tested on the actual tablet. Device compatibility also depends on Android version and graphics driver.
-
-## Performance
-The project uses the Compatibility renderer, simple geometry, and minimal materials for low-memory devices.
-
-## Asset license
-Universal Animation Library by Quaternius. The supplied archive states CC0 1.0 Universal. See `LICENSE-ASSET.txt`.
+## License
+The supplied archive identifies the Quaternius Universal Animation Library as CC0 1.0. See `LICENSE-ASSET.txt`.
