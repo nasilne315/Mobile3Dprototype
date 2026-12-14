@@ -25,19 +25,25 @@ func _ready() -> void:
 	_build_controls()
 
 func _physics_process(delta: float) -> void:
-	if not is_on_floor():
-		velocity.y -= GRAVITY * delta
-	else:
-		if was_airborne:
-			_play_animation("Jump_Land")
-			jump_phase = "land"
-		was_airborne = false
-		if jump_requested:
+	# Consume jump input on this frame only. Apply upward velocity before gravity
+	# and move_and_slide so the character actually leaves the floor.
+	if jump_requested:
+		if is_on_floor():
 			velocity.y = JUMP_VELOCITY
 			was_airborne = true
 			jump_phase = "start"
 			_play_animation("Jump_Start")
 		jump_requested = false
+
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+	else:
+		if was_airborne and velocity.y <= 0.0:
+			_play_animation("Jump_Land")
+			jump_phase = "land"
+		was_airborne = false
+		if velocity.y < 0.0:
+			velocity.y = 0.0
 
 	var camera_basis := camera.global_transform.basis
 	var forward := -camera_basis.z
@@ -151,6 +157,10 @@ func _build_controls() -> void:
 func _make_hold_button(parent: Control, caption: String, top_left: Vector2, bottom_right: Vector2, direction: Vector2, action: String) -> void:
 	var button := Button.new()
 	button.text = caption
+	# Anchor BOTH vertical edges to the bottom. Setting only anchor_bottom
+	# stretches the button from the top of the screen and blocks gameplay touches.
+	button.anchor_left = 0.0
+	button.anchor_right = 0.0
 	button.anchor_top = 1.0
 	button.anchor_bottom = 1.0
 	button.position = top_left
