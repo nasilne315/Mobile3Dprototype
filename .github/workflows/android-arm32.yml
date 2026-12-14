@@ -67,9 +67,13 @@ jobs:
           "$GODOT_BIN" --headless --path . --quit-after 3
 
       - name: Export ARMv7 APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/.android/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           mkdir -p build
-          "$GODOT_BIN" --headless --path . --export-debug "Android ARM32" build/Mobile3DPrototype-arm32.apk
+          "$GODOT_BIN" --headless --verbose --path . --export-debug "Android ARM32" build/Mobile3DPrototype-arm32.apk
           test -s build/Mobile3DPrototype-arm32.apk
 
       - name: Upload APK
