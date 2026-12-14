@@ -1,4 +1,4 @@
-name: Android ARM32 Build
+name: Android Universal Build
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  build-android-arm32:
+  build-android-universal:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -77,20 +77,20 @@ jobs:
           "$GODOT_BIN" --headless --editor --path . --import
           "$GODOT_BIN" --headless --path . --quit-after 3
 
-      - name: Export ARMv7 APK
+      - name: Export ARMv7 + ARM64 APK
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/.android/debug.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           mkdir -p build
-          "$GODOT_BIN" --headless --verbose --path . --export-debug "Android ARM32" build/Mobile3DPrototype-arm32.apk
-          test -s build/Mobile3DPrototype-arm32.apk
+          "$GODOT_BIN" --headless --verbose --path . --export-debug "Android Universal" build/Mobile3DPrototype-universal.apk
+          test -s build/Mobile3DPrototype-universal.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Mobile3DPrototype-Android-ARM32
-          path: build/Mobile3DPrototype-arm32.apk
+          name: Mobile3DPrototype-Android-Universal
+          path: build/Mobile3DPrototype-universal.apk
           if-no-files-found: error
           retention-days: 14
