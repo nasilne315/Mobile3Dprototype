@@ -388,6 +388,7 @@ func _input(event: InputEvent) -> void:
 			camera_pitch = clamp(camera_pitch - event.relative.y * 0.004, -0.72, 0.22)
 
 func _set_desktop_control_mode(enabled: bool) -> void:
+	var mode_changed := desktop_control_mode != enabled
 	desktop_control_mode = enabled
 	if is_instance_valid(controls_layer):
 		controls_layer.visible = not enabled
@@ -395,7 +396,11 @@ func _set_desktop_control_mode(enabled: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if mode_changed:
 		camera_touch_finger = -1
+		move_input = Vector2.ZERO
+		run_pressed = false
+		crouch_pressed = false
 
 func _get_keyboard_move_input() -> Vector2:
 	var input := Vector2.ZERO
