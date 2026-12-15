@@ -10,7 +10,7 @@ const GRAVITY := 19.0
 const TURN_RESPONSE := 12.0
 const WORLD_SIZE := 120.0
 
-class VirtualJoystick extends Control:
+class MobileVirtualJoystick extends Control:
 	signal changed(value: Vector2)
 	var finger_id := -1
 	var active := false
@@ -82,7 +82,7 @@ var model: Node3D
 var animation_player: AnimationPlayer
 var camera_pivot: Node3D
 var camera: Camera3D
-var joystick: VirtualJoystick
+var joystick: MobileVirtualJoystick
 var controls_layer: CanvasLayer
 var desktop_control_mode := false
 var camera_touch_finger := -1
@@ -139,7 +139,7 @@ func _physics_process(delta: float) -> void:
 	if direction.length() > 0.08:
 		player.velocity.x = move_toward(player.velocity.x, target_velocity.x, acceleration * delta)
 		player.velocity.z = move_toward(player.velocity.z, target_velocity.z, acceleration * delta)
-		var target_angle := atan2(-direction.x, -direction.z)
+		var target_angle := atan2(direction.x, direction.z)
 		player.rotation.y = lerp_angle(player.rotation.y, target_angle, min(TURN_RESPONSE * delta, 1.0))
 	else:
 		player.velocity.x = move_toward(player.velocity.x, 0.0, braking * delta)
@@ -282,7 +282,7 @@ func _build_controls() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_PASS
 	layer.add_child(root)
 
-	joystick = VirtualJoystick.new()
+	joystick = MobileVirtualJoystick.new()
 	joystick.name = "MovementJoystick"
 	joystick.anchor_left = 0.0
 	joystick.anchor_right = 0.0
@@ -365,13 +365,9 @@ func _input(event: InputEvent) -> void:
 		if event.keycode == KEY_SPACE:
 			jump_requested = true
 	elif event is InputEventMouseButton and event.pressed:
-		_set_desktop_control_mode(true)
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventMouseMotion:
-		if not desktop_control_mode:
-			_set_desktop_control_mode(true)
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			camera_yaw -= event.relative.x * 0.006
 			camera_pitch = clamp(camera_pitch - event.relative.y * 0.004, -0.72, 0.22)
@@ -391,7 +387,7 @@ func _set_desktop_control_mode(enabled: bool) -> void:
 	var mode_changed := desktop_control_mode != enabled
 	desktop_control_mode = enabled
 	if is_instance_valid(controls_layer):
-		controls_layer.visible = not enabled
+		controls_layer.visible = true
 	if enabled:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
@@ -428,13 +424,17 @@ func _resolve_animation(query: String) -> String:
 		return ""
 	var wanted := query.to_lower()
 	var names := animation_player.get_animation_list()
-	for animation_name in names:
-		if String(animation_name).to_lower() == wanted:
-			return String(animation_name)
-	for animation_name in names:
-		var candidate := String(animation_name).to_lower()
-		if candidate.ends_with("/" + wanted) or candidate.ends_with(":" + wanted):
-			return String(animation_name)
+	var queries := [wanted]
+	if wanted.ends_with("_loop"):
+		queries.append(wanted.trim_suffix("_loop"))
+	for candidate_query in queries:
+		for animation_name in names:
+			if String(animation_name).to_lower() == candidate_query:
+				return String(animation_name)
+		for animation_name in names:
+			var candidate := String(animation_name).to_lower()
+			if candidate.ends_with("/" + candidate_query) or candidate.ends_with(":" + candidate_query):
+				return String(animation_name)
 	return ""
 
 func _update_locomotion_animation(active_move_input: Vector2, active_run_pressed: bool, active_crouch_pressed: bool) -> void:
