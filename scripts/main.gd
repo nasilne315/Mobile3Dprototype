@@ -83,6 +83,10 @@ var animation_player: AnimationPlayer
 var camera_pivot: Node3D
 var camera: Camera3D
 var joystick: VirtualJoystick
+var camera_touch_finger := -1
+var camera_follow_speed := 12.0
+var camera_distance := 6.2
+var camera_collision_margin := 0.25
 var move_input := Vector2.ZERO
 var run_pressed := false
 var crouch_pressed := false
@@ -152,9 +156,7 @@ func _physics_process(delta: float) -> void:
 		jump_phase = ""
 
 	_update_locomotion_animation()
-	if camera_pivot:
-		camera_pivot.global_position = player.global_position + Vector3(0.0, 1.45, 0.0)
-		camera_pivot.rotation = Vector3(camera_pitch, camera_yaw, 0.0)
+	_update_camera(delta)
 
 func _build_world() -> void:
 	var environment := WorldEnvironment.new()
@@ -234,11 +236,34 @@ func _build_camera() -> void:
 
 	camera = Camera3D.new()
 	camera.name = "ThirdPersonCamera"
-	camera.position = Vector3(0.0, 1.1, 6.2)
-	camera.rotation.x = camera_pitch
+	camera.position = Vector3.ZERO
 	camera.fov = 72.0
 	camera.current = true
 	camera_pivot.add_child(camera)
+
+func _update_camera(delta: float) -> void:
+	if not camera_pivot or not camera or not player:
+		return
+
+	var target_pivot_position := player.global_position + Vector3(0.0, 1.45, 0.0)
+	var follow_weight := 1.0 - exp(-camera_follow_speed * delta)
+	camera_pivot.global_position = camera_pivot.global_position.lerp(target_pivot_position, follow_weight)
+	camera_pivot.rotation = Vector3(camera_pitch, camera_yaw, 0.0)
+
+	var ray_origin := camera_pivot.global_position + Vector3(0.0, 0.25, 0.0)
+	var desired_camera_position := camera_pivot.global_transform * Vector3(0.0, 1.1, camera_distance)
+	var camera_position := desired_camera_position
+	var query := PhysicsRayQueryParameters3D.create(ray_origin, desired_camera_position)
+	query.collision_mask = 1
+	query.exclude = [player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		var hit_position: Vector3 = hit.position
+		var hit_normal: Vector3 = hit.normal
+		camera_position = hit_position + hit_normal * camera_collision_margin
+
+	camera.global_position = camera_position
+	camera.look_at(camera_pivot.global_position + Vector3(0.0, 0.25, 0.0), Vector3.UP)
 
 func _build_controls() -> void:
 	var layer := CanvasLayer.new()
@@ -320,8 +345,14 @@ func _control_style(color: Color) -> StyleBoxFlat:
 
 func _input(event: InputEvent) -> void:
 	var screen_size := get_viewport().get_visible_rect().size
-	if event is InputEventScreenDrag:
-		if event.position.x > screen_size.x * 0.38 and event.position.y < screen_size.y - 235.0:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if camera_touch_finger == -1 and event.position.x > screen_size.x * 0.38 and event.position.y < screen_size.y - 235.0:
+				camera_touch_finger = event.index
+		elif event.index == camera_touch_finger:
+			camera_touch_finger = -1
+	elif event is InputEventScreenDrag:
+		if event.index == camera_touch_finger:
 			camera_yaw -= event.relative.x * 0.006
 			camera_pitch = clamp(camera_pitch - event.relative.y * 0.004, -0.72, 0.22)
 	elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
