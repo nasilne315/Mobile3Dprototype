@@ -83,6 +83,8 @@ var animation_player: AnimationPlayer
 var camera_pivot: Node3D
 var camera: Camera3D
 var joystick: VirtualJoystick
+var controls_layer: CanvasLayer
+var desktop_control_mode := false
 var camera_touch_finger := -1
 var camera_follow_speed := 12.0
 var camera_distance := 6.2
@@ -102,13 +104,17 @@ func _ready() -> void:
 	_build_camera()
 	_build_controls()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_set_desktop_control_mode(false)
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player):
 		return
 
 	var on_floor_before_move := player.is_on_floor()
-	if jump_requested and on_floor_before_move and not crouch_pressed:
+	var active_move_input := _get_keyboard_move_input() if desktop_control_mode else move_input
+	var active_run_pressed := run_pressed or (desktop_control_mode and Input.is_key_pressed(KEY_SHIFT))
+	var active_crouch_pressed := crouch_pressed or (desktop_control_mode and Input.is_key_pressed(KEY_CTRL))
+	if jump_requested and on_floor_before_move and not active_crouch_pressed:
 		player.velocity.y = JUMP_VELOCITY
 		jump_phase = "start"
 		_play_animation("Jump_Start")
@@ -121,12 +127,12 @@ func _physics_process(delta: float) -> void:
 
 	var yaw_forward := Vector3(-sin(camera_yaw), 0.0, -cos(camera_yaw))
 	var yaw_right := Vector3(cos(camera_yaw), 0.0, -sin(camera_yaw))
-	var direction := yaw_right * move_input.x + yaw_forward * move_input.y
+	var direction := yaw_right * active_move_input.x + yaw_forward * active_move_input.y
 	if direction.length() > 1.0:
 		direction = direction.normalized()
 
-	var sprinting := run_pressed and move_input.length() >= 0.82
-	var target_speed := CROUCH_SPEED if crouch_pressed else (SPRINT_SPEED if sprinting else (JOG_SPEED if run_pressed else WALK_SPEED))
+	var sprinting := active_run_pressed and active_move_input.length() >= 0.82
+	var target_speed := CROUCH_SPEED if active_crouch_pressed else (SPRINT_SPEED if sprinting else (JOG_SPEED if active_run_pressed else WALK_SPEED))
 	var target_velocity := direction * target_speed
 	var acceleration := 20.0 if on_floor_before_move else 5.5
 	var braking := 24.0 if on_floor_before_move else 1.8
@@ -155,7 +161,7 @@ func _physics_process(delta: float) -> void:
 	if jump_phase == "land" and animation_player and not animation_player.is_playing():
 		jump_phase = ""
 
-	_update_locomotion_animation()
+	_update_locomotion_animation(active_move_input, active_run_pressed, active_crouch_pressed)
 	_update_camera(delta)
 
 func _build_world() -> void:
@@ -268,6 +274,7 @@ func _update_camera(delta: float) -> void:
 func _build_controls() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "TouchControls"
+	controls_layer = layer
 	add_child(layer)
 
 	var root := Control.new()
@@ -345,8 +352,32 @@ func _control_style(color: Color) -> StyleBoxFlat:
 
 func _input(event: InputEvent) -> void:
 	var screen_size := get_viewport().get_visible_rect().size
-	if event is InputEventScreenTouch:
+
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			elif desktop_control_mode:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			get_viewport().set_input_as_handled()
+			return
+		_set_desktop_control_mode(true)
+		if event.keycode == KEY_SPACE:
+			jump_requested = true
+	elif event is InputEventMouseButton and event.pressed:
+		_set_desktop_control_mode(true)
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventMouseMotion:
+		if not desktop_control_mode:
+			_set_desktop_control_mode(true)
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			camera_yaw -= event.relative.x * 0.006
+			camera_pitch = clamp(camera_pitch - event.relative.y * 0.004, -0.72, 0.22)
+	elif event is InputEventScreenTouch:
 		if event.pressed:
+			_set_desktop_control_mode(false)
 			if camera_touch_finger == -1 and event.position.x > screen_size.x * 0.38 and event.position.y < screen_size.y - 235.0:
 				camera_touch_finger = event.index
 		elif event.index == camera_touch_finger:
@@ -355,9 +386,28 @@ func _input(event: InputEvent) -> void:
 		if event.index == camera_touch_finger:
 			camera_yaw -= event.relative.x * 0.006
 			camera_pitch = clamp(camera_pitch - event.relative.y * 0.004, -0.72, 0.22)
-	elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-		camera_yaw -= event.relative.x * 0.006
-		camera_pitch = clamp(camera_pitch - event.relative.y * 0.004, -0.72, 0.22)
+
+func _set_desktop_control_mode(enabled: bool) -> void:
+	desktop_control_mode = enabled
+	if is_instance_valid(controls_layer):
+		controls_layer.visible = not enabled
+	if enabled:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		camera_touch_finger = -1
+
+func _get_keyboard_move_input() -> Vector2:
+	var input := Vector2.ZERO
+	if Input.is_key_pressed(KEY_A):
+		input.x -= 1.0
+	if Input.is_key_pressed(KEY_D):
+		input.x += 1.0
+	if Input.is_key_pressed(KEY_W):
+		input.y += 1.0
+	if Input.is_key_pressed(KEY_S):
+		input.y -= 1.0
+	return input.normalized() if input.length() > 1.0 else input
 
 func _play_animation(query: String) -> void:
 	if not animation_player:
@@ -382,17 +432,17 @@ func _resolve_animation(query: String) -> String:
 			return String(animation_name)
 	return ""
 
-func _update_locomotion_animation() -> void:
+func _update_locomotion_animation(active_move_input: Vector2, active_run_pressed: bool, active_crouch_pressed: bool) -> void:
 	if not animation_player or not player.is_on_floor() or jump_phase != "":
 		return
 	var desired := ""
-	var moving := move_input.length() > 0.15
-	var sprinting := run_pressed and move_input.length() >= 0.82
-	if crouch_pressed:
+	var moving := active_move_input.length() > 0.15
+	var sprinting := active_run_pressed and active_move_input.length() >= 0.82
+	if active_crouch_pressed:
 		desired = "Crouch_Fwd_Loop" if moving else "Crouch_Idle_Loop"
 	elif moving and sprinting:
 		desired = "Sprint_Loop"
-	elif moving and run_pressed:
+	elif moving and active_run_pressed:
 		desired = "Jog_Fwd_Loop"
 	elif moving:
 		desired = "Walk_Loop"
