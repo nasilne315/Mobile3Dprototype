@@ -28,7 +28,7 @@ class VirtualJoystick extends Control:
 			if event.pressed and finger_id == -1:
 				finger_id = event.index
 				active = true
-				_update_axis(event.position)
+				_update_axis(_event_local_position(event))
 				accept_event()
 			elif not event.pressed and event.index == finger_id:
 				finger_id = -1
@@ -39,12 +39,12 @@ class VirtualJoystick extends Control:
 				queue_redraw()
 				accept_event()
 		elif event is InputEventScreenDrag and active and event.index == finger_id:
-			_update_axis(event.position)
+			_update_axis(_event_local_position(event))
 			accept_event()
 		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				active = true
-				_update_axis(event.position)
+				_update_axis(_event_local_position(event))
 			else:
 				active = false
 				axis = Vector2.ZERO
@@ -52,7 +52,10 @@ class VirtualJoystick extends Control:
 				changed.emit(axis)
 				queue_redraw()
 		elif event is InputEventMouseMotion and active:
-			_update_axis(event.position)
+			_update_axis(_event_local_position(event))
+
+	func _event_local_position(event: InputEvent) -> Vector2:
+		return make_input_local(event).position
 
 	func _update_axis(local_position: Vector2) -> void:
 		var center := size * 0.5
@@ -120,14 +123,17 @@ func _physics_process(delta: float) -> void:
 
 	var sprinting := run_pressed and move_input.length() >= 0.82
 	var target_speed := CROUCH_SPEED if crouch_pressed else (SPRINT_SPEED if sprinting else (JOG_SPEED if run_pressed else WALK_SPEED))
+	var target_velocity := direction * target_speed
+	var acceleration := 20.0 if on_floor_before_move else 5.5
+	var braking := 24.0 if on_floor_before_move else 1.8
 	if direction.length() > 0.08:
-		player.velocity.x = direction.x * target_speed
-		player.velocity.z = direction.z * target_speed
+		player.velocity.x = move_toward(player.velocity.x, target_velocity.x, acceleration * delta)
+		player.velocity.z = move_toward(player.velocity.z, target_velocity.z, acceleration * delta)
 		var target_angle := atan2(-direction.x, -direction.z)
 		player.rotation.y = lerp_angle(player.rotation.y, target_angle, min(TURN_RESPONSE * delta, 1.0))
 	else:
-		player.velocity.x = move_toward(player.velocity.x, 0.0, WALK_SPEED * 9.0 * delta)
-		player.velocity.z = move_toward(player.velocity.z, 0.0, WALK_SPEED * 9.0 * delta)
+		player.velocity.x = move_toward(player.velocity.x, 0.0, braking * delta)
+		player.velocity.z = move_toward(player.velocity.z, 0.0, braking * delta)
 
 	player.move_and_slide()
 
@@ -193,8 +199,11 @@ func _build_player() -> void:
 	player = CharacterBody3D.new()
 	player.name = "Player"
 	player.position = Vector3(0.0, 0.03, 0.0)
-	player.floor_snap_length = 0.25
+	player.floor_snap_length = 0.35
 	player.floor_max_angle = deg_to_rad(48.0)
+	player.floor_constant_speed = true
+	player.floor_stop_on_slope = true
+	player.floor_block_on_wall = true
 	add_child(player)
 
 	var capsule_collision := CollisionShape3D.new()
