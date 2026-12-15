@@ -7,13 +7,15 @@ Godot 4 third-person Android character prototype.
 - Hold the running icon: sprint.
 - Hold the down-arrow icon: crouch/crawl animation if the imported asset contains a matching clip.
 - Tap the up-arrow icon: jump with CharacterBody3D physics.
+- Tap the circular-arrow icon while moving: roll.
 - Drag the upper/right screen area: rotate the third-person camera.
-- Desktop test: right mouse drag rotates the camera.
+- Desktop test: mouse drag rotates the camera, Space jumps and R rolls.
 
 ## Character and world
 - Independent world root, static ground, and player CharacterBody3D.
 - 120 × 120 metre ground with collision.
 - Acceleration/deceleration, direction-facing rotation, gravity, floor snapping and jump velocity.
+- Faster ground movement, preserved horizontal jump momentum and controllable air movement.
 - Walk/run/jump animation names are resolved by substring to tolerate imported GLB naming prefixes.
 - Crouch/crawl clips are selected only if present in the imported animation library.
 

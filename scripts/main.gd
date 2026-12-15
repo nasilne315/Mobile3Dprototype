@@ -1,14 +1,18 @@
 extends Node3D
 
 const CHARACTER_SCENE: PackedScene = preload("res://assets/characters/UAL1_Standard.glb")
-const WALK_SPEED := 3.6
-const JOG_SPEED := 5.2
-const SPRINT_SPEED := 7.4
+const WALK_SPEED := 4.8
+const JOG_SPEED := 6.2
+const SPRINT_SPEED := 8.4
 const CROUCH_SPEED := 1.7
 const JUMP_VELOCITY := 6.2
 const GRAVITY := 19.0
 const TURN_RESPONSE := 12.0
 const WORLD_SIZE := 120.0
+const AIR_ACCELERATION := 8.0
+const AIR_BRAKING := 1.0
+const ROLL_SPEED := 9.0
+const ROLL_DURATION := 0.42
 
 class MobileVirtualJoystick extends Control:
 	signal changed(value: Vector2)
@@ -93,6 +97,10 @@ var move_input := Vector2.ZERO
 var run_pressed := false
 var crouch_pressed := false
 var jump_requested := false
+var roll_requested := false
+var rolling := false
+var roll_time_left := 0.0
+var jump_horizontal_velocity := Vector3.ZERO
 var camera_yaw := 0.0
 var camera_pitch := -0.18
 var jump_phase := ""
@@ -114,8 +122,16 @@ func _physics_process(delta: float) -> void:
 	var active_move_input := _get_keyboard_move_input() if desktop_control_mode else move_input
 	var active_run_pressed := run_pressed or (desktop_control_mode and Input.is_key_pressed(KEY_SHIFT))
 	var active_crouch_pressed := crouch_pressed or (desktop_control_mode and Input.is_key_pressed(KEY_CTRL))
-	if jump_requested and on_floor_before_move and not active_crouch_pressed:
+	if roll_requested and on_floor_before_move and not active_crouch_pressed and active_move_input.length() > 0.15:
+		rolling = true
+		roll_time_left = ROLL_DURATION
+		jump_phase = ""
+		_play_animation("Roll")
+	roll_requested = false
+
+	if jump_requested and on_floor_before_move and not active_crouch_pressed and not rolling:
 		player.velocity.y = JUMP_VELOCITY
+		jump_horizontal_velocity = Vector3(player.velocity.x, 0.0, player.velocity.z)
 		jump_phase = "start"
 		_play_animation("Jump_Start")
 	jump_requested = false
@@ -131,23 +147,34 @@ func _physics_process(delta: float) -> void:
 	if direction.length() > 1.0:
 		direction = direction.normalized()
 
-	var sprinting := active_run_pressed and active_move_input.length() >= 0.82
-	var target_speed := CROUCH_SPEED if active_crouch_pressed else (SPRINT_SPEED if sprinting else (JOG_SPEED if active_run_pressed else WALK_SPEED))
-	var target_velocity := direction * target_speed
-	var acceleration := 20.0 if on_floor_before_move else 5.5
-	var braking := 24.0 if on_floor_before_move else 1.8
-	if direction.length() > 0.08:
-		player.velocity.x = move_toward(player.velocity.x, target_velocity.x, acceleration * delta)
-		player.velocity.z = move_toward(player.velocity.z, target_velocity.z, acceleration * delta)
-		var target_angle := atan2(direction.x, direction.z)
-		player.rotation.y = lerp_angle(player.rotation.y, target_angle, min(TURN_RESPONSE * delta, 1.0))
+	if rolling:
+		var roll_direction := direction if direction.length() > 0.08 else -player.global_transform.basis.z
+		player.velocity.x = roll_direction.x * ROLL_SPEED
+		player.velocity.z = roll_direction.z * ROLL_SPEED
+		player.rotation.y = lerp_angle(player.rotation.y, atan2(roll_direction.x, roll_direction.z), min(TURN_RESPONSE * delta, 1.0))
+		roll_time_left -= delta
+		if roll_time_left <= 0.0:
+			rolling = false
 	else:
-		player.velocity.x = move_toward(player.velocity.x, 0.0, braking * delta)
-		player.velocity.z = move_toward(player.velocity.z, 0.0, braking * delta)
+		var sprinting := active_run_pressed and active_move_input.length() >= 0.82
+		var target_speed := CROUCH_SPEED if active_crouch_pressed else (SPRINT_SPEED if sprinting else (JOG_SPEED if active_run_pressed else WALK_SPEED))
+		var target_velocity := direction * target_speed
+		var acceleration := 20.0 if on_floor_before_move else AIR_ACCELERATION
+		if direction.length() > 0.08:
+			player.velocity.x = move_toward(player.velocity.x, target_velocity.x, acceleration * delta)
+			player.velocity.z = move_toward(player.velocity.z, target_velocity.z, acceleration * delta)
+			var target_angle := atan2(direction.x, direction.z)
+			player.rotation.y = lerp_angle(player.rotation.y, target_angle, min(TURN_RESPONSE * delta, 1.0))
+		elif on_floor_before_move:
+			player.velocity.x = move_toward(player.velocity.x, 0.0, 24.0 * delta)
+			player.velocity.z = move_toward(player.velocity.z, 0.0, 24.0 * delta)
+		else:
+			player.velocity.x = move_toward(player.velocity.x, jump_horizontal_velocity.x, AIR_BRAKING * delta)
+			player.velocity.z = move_toward(player.velocity.z, jump_horizontal_velocity.z, AIR_BRAKING * delta)
 
 	player.move_and_slide()
 
-	if not player.is_on_floor():
+	if not rolling and not player.is_on_floor():
 		if jump_phase == "start" and animation_player and not animation_player.is_playing():
 			_play_animation("Jump_Loop")
 			jump_phase = "loop"
@@ -161,7 +188,8 @@ func _physics_process(delta: float) -> void:
 	if jump_phase == "land" and animation_player and not animation_player.is_playing():
 		jump_phase = ""
 
-	_update_locomotion_animation(active_move_input, active_run_pressed, active_crouch_pressed)
+	if not rolling:
+		_update_locomotion_animation(active_move_input, active_run_pressed, active_crouch_pressed)
 	_update_camera(delta)
 
 func _build_world() -> void:
@@ -297,6 +325,7 @@ func _build_controls() -> void:
 	_add_hold_button(root, "🏃", Vector2(-205.0, -205.0), Vector2(-125.0, -125.0), true)
 	_add_hold_button(root, "⬇", Vector2(-205.0, -112.0), Vector2(-125.0, -32.0), false)
 	_add_jump_button(root)
+	_add_roll_button(root)
 
 func _add_hold_button(parent: Control, symbol: String, top_left: Vector2, bottom_right: Vector2, is_run: bool) -> void:
 	var button := Button.new()
@@ -336,6 +365,23 @@ func _add_jump_button(parent: Control) -> void:
 	parent.add_child(button)
 	button.button_down.connect(func() -> void: jump_requested = true)
 
+func _add_roll_button(parent: Control) -> void:
+	var button := Button.new()
+	button.name = "RollButton"
+	button.text = "↻"
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.anchor_top = 1.0
+	button.anchor_bottom = 1.0
+	button.position = Vector2(-112.0, -242.0)
+	button.size = Vector2(92.0, 84.0)
+	button.add_theme_font_size_override("font_size", 36)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_stylebox_override("normal", _control_style(Color(0.14, 0.24, 0.3, 0.84)))
+	button.add_theme_stylebox_override("pressed", _control_style(Color(0.24, 0.48, 0.56, 0.98)))
+	parent.add_child(button)
+	button.button_down.connect(func() -> void: roll_requested = true)
+
 func _control_style(color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
@@ -364,6 +410,8 @@ func _input(event: InputEvent) -> void:
 		_set_desktop_control_mode(true)
 		if event.keycode == KEY_SPACE:
 			jump_requested = true
+		elif event.keycode == KEY_R:
+			roll_requested = true
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
