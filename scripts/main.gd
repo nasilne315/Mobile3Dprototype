@@ -1,8 +1,9 @@
 extends Node3D
 
-const CHARACTER_SCENE: PackedScene = preload("res://assets/characters/UAL1_Standard_WalkRunJump.glb")
+const CHARACTER_SCENE: PackedScene = preload("res://assets/characters/UAL1_Standard.glb")
 const WALK_SPEED := 3.6
-const RUN_SPEED := 6.8
+const JOG_SPEED := 5.2
+const SPRINT_SPEED := 7.4
 const CROUCH_SPEED := 1.7
 const JUMP_VELOCITY := 6.2
 const GRAVITY := 19.0
@@ -117,7 +118,8 @@ func _physics_process(delta: float) -> void:
 	if direction.length() > 1.0:
 		direction = direction.normalized()
 
-	var target_speed := CROUCH_SPEED if crouch_pressed else (RUN_SPEED if run_pressed else WALK_SPEED)
+	var sprinting := run_pressed and move_input.length() >= 0.82
+	var target_speed := CROUCH_SPEED if crouch_pressed else (SPRINT_SPEED if sprinting else (JOG_SPEED if run_pressed else WALK_SPEED))
 	if direction.length() > 0.08:
 		player.velocity.x = direction.x * target_speed
 		player.velocity.z = direction.z * target_speed
@@ -214,7 +216,7 @@ func _build_player() -> void:
 		animation_player.animation_finished.connect(_on_animation_finished)
 	else:
 		push_warning("No AnimationPlayer found inside the imported character GLB.")
-	_play_animation("Idle")
+	_play_animation("Idle_Loop")
 
 func _build_camera() -> void:
 	camera_pivot = Node3D.new()
@@ -329,8 +331,14 @@ func _play_animation(query: String) -> void:
 func _resolve_animation(query: String) -> String:
 	if not animation_player:
 		return ""
-	for animation_name in animation_player.get_animation_list():
-		if String(animation_name).to_lower().contains(query.to_lower()):
+	var wanted := query.to_lower()
+	var names := animation_player.get_animation_list()
+	for animation_name in names:
+		if String(animation_name).to_lower() == wanted:
+			return String(animation_name)
+	for animation_name in names:
+		var candidate := String(animation_name).to_lower()
+		if candidate.ends_with("/" + wanted) or candidate.ends_with(":" + wanted):
 			return String(animation_name)
 	return ""
 
@@ -338,12 +346,18 @@ func _update_locomotion_animation() -> void:
 	if not animation_player or not player.is_on_floor() or jump_phase != "":
 		return
 	var desired := ""
+	var moving := move_input.length() > 0.15
+	var sprinting := run_pressed and move_input.length() >= 0.82
 	if crouch_pressed:
-		desired = "Crouch_Fwd" if move_input.length() > 0.15 else "Crouch_Idle"
-	elif move_input.length() > 0.15:
-		desired = "Sprint" if run_pressed else "Walk"
+		desired = "Crouch_Fwd_Loop" if moving else "Crouch_Idle_Loop"
+	elif moving and sprinting:
+		desired = "Sprint_Loop"
+	elif moving and run_pressed:
+		desired = "Jog_Fwd_Loop"
+	elif moving:
+		desired = "Walk_Loop"
 	else:
-		desired = "Idle"
+		desired = "Idle_Loop"
 	if desired != last_ground_animation:
 		var resolved := _resolve_animation(desired)
 		if resolved != "":
