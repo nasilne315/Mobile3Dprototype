@@ -15,7 +15,8 @@ Godot 4 third-person Android character prototype.
 
 ## Character and world
 - Independent world root, static ground, and player CharacterBody3D.
-- 120 × 120 metre ground with collision.
+- Modular Kenney retro-medieval courtyard with tiled floor, perimeter walls, corner towers, gate, stairs and decorative props.
+- 120 × 120 metre fallback ground with collision around the courtyard.
 - Acceleration/deceleration, direction-facing rotation, gravity, floor snapping and jump velocity.
 - Faster ground movement, preserved horizontal jump momentum and controllable air movement.
 - Sprint stamina drain and automatic regeneration.
@@ -33,6 +34,9 @@ The source and export workflow are committed. GitHub Actions performs a headless
 ## Character asset
 `assets/characters/UAL1_Standard.glb`
 The controller uses the full bundled asset so Idle, Walk, Jog_Fwd, Sprint, Crouch_Fwd, Crouch_Idle, Roll and jump clips can be resolved when present.
+
+## Environment assets
+Selected GLB models from the Kenney Retro Medieval Kit are included under `assets/kenney/`. The accompanying `assets/kenney/License.txt` identifies the kit as CC0 1.0.
 
 ## License
 The supplied Universal Animation Library archive identifies the asset as CC0 1.0. See `LICENSE-ASSET.txt`.

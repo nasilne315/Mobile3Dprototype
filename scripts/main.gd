@@ -1,6 +1,16 @@
 extends Node3D
 
 const CHARACTER_SCENE: PackedScene = preload("res://assets/characters/UAL1_Standard.glb")
+const KENNEY_FLOOR: PackedScene = preload("res://assets/kenney/floor.glb")
+const KENNEY_WALL: PackedScene = preload("res://assets/kenney/wall.glb")
+const KENNEY_WALL_DOOR: PackedScene = preload("res://assets/kenney/wall-door.glb")
+const KENNEY_WALL_LOW: PackedScene = preload("res://assets/kenney/wall-low.glb")
+const KENNEY_WALL_WINDOW: PackedScene = preload("res://assets/kenney/wall-window.glb")
+const KENNEY_TOWER: PackedScene = preload("res://assets/kenney/tower.glb")
+const KENNEY_STAIRS: PackedScene = preload("res://assets/kenney/stairs-stone.glb")
+const KENNEY_BARRELS: PackedScene = preload("res://assets/kenney/barrels.glb")
+const KENNEY_CRATE: PackedScene = preload("res://assets/kenney/detail-crate.glb")
+const KENNEY_TREE: PackedScene = preload("res://assets/kenney/tree-large.glb")
 const WALK_SPEED := 4.8
 const JOG_SPEED := 6.2
 const SPRINT_SPEED := 8.4
@@ -251,6 +261,56 @@ func _build_world() -> void:
 	sun.rotation_degrees = Vector3(-48.0, -32.0, 0.0)
 	sun.light_energy = 1.15
 	add_child(sun)
+	_build_courtyard()
+
+func _build_courtyard() -> void:
+	var courtyard := Node3D.new()
+	courtyard.name = "KenneyCourtyard"
+	add_child(courtyard)
+	var asset_scale := 2.0
+
+	for x: float in [-4.0, -2.0, 0.0, 2.0, 4.0]:
+		for z: float in [-4.0, -2.0, 0.0, 2.0, 4.0]:
+			var floor_tile := KENNEY_FLOOR.instantiate() as Node3D
+			floor_tile.position = Vector3(x, 0.015, z)
+			floor_tile.scale = Vector3.ONE * asset_scale
+			courtyard.add_child(floor_tile)
+
+		_add_environment_asset(courtyard, KENNEY_WALL, Vector3(x, 0.0, 5.0), asset_scale, Vector3(1.0, 1.0, 1.0))
+		if not is_zero_approx(x):
+			_add_environment_asset(courtyard, KENNEY_WALL, Vector3(x, 0.0, -5.0), asset_scale, Vector3(1.0, 1.0, 1.0))
+
+	for z: float in [-4.0, -2.0, 0.0, 2.0, 4.0]:
+		_add_environment_asset(courtyard, KENNEY_WALL_WINDOW, Vector3(-5.0, 0.0, z), asset_scale, Vector3(1.0, 1.0, 1.0))
+		_add_environment_asset(courtyard, KENNEY_WALL, Vector3(5.0, 0.0, z), asset_scale, Vector3(1.0, 1.0, 1.0))
+
+	_add_environment_asset(courtyard, KENNEY_WALL_DOOR, Vector3(0.0, 0.0, -5.0), asset_scale, Vector3(1.0, 1.0, 1.0))
+	for corner: Vector3 in [Vector3(-5.0, 0.0, -5.0), Vector3(5.0, 0.0, -5.0), Vector3(-5.0, 0.0, 5.0), Vector3(5.0, 0.0, 5.0)]:
+		_add_environment_asset(courtyard, KENNEY_TOWER, corner, 2.2, Vector3(1.1, 1.0, 1.1))
+
+	_add_environment_asset(courtyard, KENNEY_STAIRS, Vector3(0.0, 0.0, 3.0), asset_scale, Vector3(0.5, 1.0, 1.0))
+	_add_environment_asset(courtyard, KENNEY_WALL_LOW, Vector3(0.0, 0.0, 1.0), asset_scale, Vector3(1.0, 0.5, 1.0))
+	_add_environment_asset(courtyard, KENNEY_BARRELS, Vector3(-3.2, 0.0, -3.3), asset_scale)
+	_add_environment_asset(courtyard, KENNEY_CRATE, Vector3(-2.4, 0.0, -3.2), asset_scale)
+	_add_environment_asset(courtyard, KENNEY_TREE, Vector3(3.4, 0.0, 3.4), asset_scale)
+
+func _add_environment_asset(parent: Node3D, scene: PackedScene, position: Vector3, uniform_scale: float, collision_size: Vector3 = Vector3.ZERO) -> void:
+	var body: Node3D
+	if collision_size != Vector3.ZERO:
+		body = StaticBody3D.new()
+		var collision := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = collision_size
+		collision.shape = shape
+		collision.position.y = collision_size.y * 0.5
+		body.add_child(collision)
+	else:
+		body = Node3D.new()
+	body.position = position
+	body.scale = Vector3.ONE * uniform_scale
+	parent.add_child(body)
+	var visual := scene.instantiate() as Node3D
+	body.add_child(visual)
 
 func _build_player() -> void:
 	player = CharacterBody3D.new()
