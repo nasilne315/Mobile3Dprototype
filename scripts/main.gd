@@ -11,6 +11,13 @@ const KENNEY_STAIRS: PackedScene = preload("res://assets/kenney/stairs-stone.glb
 const KENNEY_BARRELS: PackedScene = preload("res://assets/kenney/barrels.glb")
 const KENNEY_CRATE: PackedScene = preload("res://assets/kenney/detail-crate.glb")
 const KENNEY_TREE: PackedScene = preload("res://assets/kenney/tree-large.glb")
+const KENNEY_WOOD_FLOOR: PackedScene = preload("res://assets/kenney/wood-floor.glb")
+const KENNEY_WOOD_RAIL: PackedScene = preload("res://assets/kenney/wood-floor-railing.glb")
+const KENNEY_WOOD_STAIRS: PackedScene = preload("res://assets/kenney/stairs-wood.glb")
+const KENNEY_OVERHANG: PackedScene = preload("res://assets/kenney/overhang.glb")
+const KENNEY_OVERHANG_FENCE: PackedScene = preload("res://assets/kenney/overhang-fence.glb")
+const KENNEY_FENCE: PackedScene = preload("res://assets/kenney/fence.glb")
+const KENNEY_LADDER: PackedScene = preload("res://assets/kenney/ladder.glb")
 const WALK_SPEED := 4.8
 const JOG_SPEED := 6.2
 const SPRINT_SPEED := 8.4
@@ -262,6 +269,7 @@ func _build_world() -> void:
 	sun.light_energy = 1.15
 	add_child(sun)
 	_build_courtyard()
+	_build_parkour()
 
 func _build_courtyard() -> void:
 	var courtyard := Node3D.new()
@@ -294,7 +302,27 @@ func _build_courtyard() -> void:
 	_add_environment_asset(courtyard, KENNEY_CRATE, Vector3(-2.4, 0.0, -3.2), asset_scale)
 	_add_environment_asset(courtyard, KENNEY_TREE, Vector3(3.4, 0.0, 3.4), asset_scale)
 
-func _add_environment_asset(parent: Node3D, scene: PackedScene, position: Vector3, uniform_scale: float, collision_size: Vector3 = Vector3.ZERO) -> void:
+func _build_parkour() -> void:
+	var parkour := Node3D.new()
+	parkour.name = "CourtyardParkour"
+	add_child(parkour)
+
+	# Low raised deck: jump onto it, sprint across it and roll off the end.
+	for x: float in [7.0, 9.0, 11.0]:
+		for z: float in [-1.0, 1.0]:
+			_add_environment_asset(parkour, KENNEY_WOOD_FLOOR, Vector3(x, 0.5, z), 2.0, Vector3(1.0, 0.125, 1.0))
+		_add_environment_asset(parkour, KENNEY_WOOD_RAIL, Vector3(x, 0.5, 2.0), 2.0, Vector3(1.0, 0.4, 0.2))
+	_add_environment_asset(parkour, KENNEY_WOOD_STAIRS, Vector3(5.6, 0.0, 0.0), 1.0, Vector3(0.5, 1.0, 1.0))
+	_add_environment_asset(parkour, KENNEY_LADDER, Vector3(11.0, 0.5, -2.0), 2.0)
+
+	# A low tunnel: standing collides with the roof, crouching passes underneath.
+	for z: float in [-1.0, 0.0, 1.0]:
+		_add_environment_asset(parkour, KENNEY_OVERHANG, Vector3(2.0, 1.28, z), 2.0, Vector3(1.0, 0.3, 0.3))
+		_add_environment_asset(parkour, KENNEY_OVERHANG_FENCE, Vector3(2.0, 1.0, z), 2.0)
+	_add_environment_asset(parkour, KENNEY_WALL_LOW, Vector3(1.0, 0.0, 0.0), 2.0, Vector3(1.0, 0.5, 1.0))
+	_add_environment_asset(parkour, KENNEY_WALL_LOW, Vector3(3.0, 0.0, 0.0), 2.0, Vector3(1.0, 0.5, 1.0))
+
+func _add_environment_asset(parent: Node3D, scene: PackedScene, position: Vector3, uniform_scale: float, collision_size: Vector3 = Vector3.ZERO, rotation_y: float = 0.0) -> void:
 	var body: Node3D
 	if collision_size != Vector3.ZERO:
 		body = StaticBody3D.new()
@@ -307,10 +335,12 @@ func _add_environment_asset(parent: Node3D, scene: PackedScene, position: Vector
 	else:
 		body = Node3D.new()
 	body.position = position
+	body.rotation.y = rotation_y
 	body.scale = Vector3.ONE * uniform_scale
 	parent.add_child(body)
 	var visual := scene.instantiate() as Node3D
 	body.add_child(visual)
+
 
 func _build_player() -> void:
 	player = CharacterBody3D.new()

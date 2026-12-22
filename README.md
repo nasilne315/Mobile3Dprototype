@@ -16,6 +16,7 @@ Godot 4 third-person Android character prototype.
 ## Character and world
 - Independent world root, static ground, and player CharacterBody3D.
 - Modular Kenney retro-medieval courtyard with tiled floor, perimeter walls, corner towers, gate, stairs and decorative props.
+- Side parkour lane with a raised wooden deck, stairs, railings, ladder prop and a crouch-only low tunnel.
 - 120 × 120 metre fallback ground with collision around the courtyard.
 - Acceleration/deceleration, direction-facing rotation, gravity, floor snapping and jump velocity.
 - Faster ground movement, preserved horizontal jump momentum and controllable air movement.
