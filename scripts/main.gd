@@ -118,6 +118,17 @@ var gate_open_position := Vector3.ZERO
 var gate_target_open := false
 var interact_requested := false
 var stamina_bar: ProgressBar
+var hud_root: Control
+var quest_label: Label
+var dialogue_label: Label
+var npc_nodes: Array[Node3D] = []
+var npc_data: Array[Dictionary] = []
+var collectible_nodes: Array[Node3D] = []
+var quest_state := "guard_offer"
+var quest_progress := 0
+var inventory: Dictionary = {"coins": 0, "crates": 0}
+var dialogue_time_left := 0.0
+var save_path := "user://medieval_adventure_save.json"
 var stamina_value := MAX_STAMINA
 var stamina_regen_delay := 0.0
 var player_collision: CollisionShape3D
@@ -146,6 +157,8 @@ func _ready() -> void:
 	_build_player()
 	_build_camera()
 	_build_controls()
+	_build_adventure_systems()
+	_load_game()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_set_desktop_control_mode(false)
 
@@ -153,9 +166,10 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player):
 		return
 	if interact_requested:
-		_try_toggle_gate()
+		_handle_interaction()
 		interact_requested = false
 	_update_gate(delta)
+	_update_adventure_systems(delta)
 
 	var on_floor_before_move := player.is_on_floor()
 	var active_move_input := _get_keyboard_move_input() if desktop_control_mode else move_input
@@ -463,6 +477,7 @@ func _build_controls() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_PASS
 	layer.add_child(root)
+	hud_root = root
 	_build_stamina_ui(root)
 
 	joystick = MobileVirtualJoystick.new()
@@ -711,3 +726,186 @@ func _on_animation_finished(animation_name: StringName) -> void:
 	if String(animation_name).to_lower().contains("jump_land"):
 		jump_phase = ""
 		last_ground_animation = ""
+
+
+# --- Retro medieval adventure layer ---
+func _build_adventure_systems() -> void:
+	_build_adventure_hud()
+	_create_npc("guard", "Kaptan Aric", Vector3(-1.8, 0.0, -3.4), Color("#4b74a8"), "Muhafız")
+	_create_npc("merchant", "Mira Tüccar", Vector3(-3.4, 0.0, -1.8), Color("#b36b42"), "Tüccar")
+	_create_npc("scout", "Lina İzci", Vector3(3.2, 0.0, 2.8), Color("#5b9b62"), "İzci")
+	_create_collectible(Vector3(7.0, 0.85, -1.0), "Kayıp sandık 1")
+	_create_collectible(Vector3(9.0, 0.85, 1.0), "Kayıp sandık 2")
+	_create_collectible(Vector3(11.0, 0.85, -1.0), "Kayıp sandık 3")
+	_update_quest_hud()
+
+func _build_adventure_hud() -> void:
+	if not hud_root:
+		return
+	quest_label = Label.new()
+	quest_label.position = Vector2(28, 52)
+	quest_label.size = Vector2(500, 100)
+	quest_label.add_theme_font_size_override("font_size", 20)
+	quest_label.add_theme_color_override("font_color", Color("#f4e5b5"))
+	hud_root.add_child(quest_label)
+	dialogue_label = Label.new()
+	dialogue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dialogue_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dialogue_label.position = Vector2(180, 150)
+	dialogue_label.size = Vector2(760, 88)
+	dialogue_label.add_theme_font_size_override("font_size", 22)
+	dialogue_label.add_theme_color_override("font_color", Color.WHITE)
+	dialogue_label.visible = false
+	hud_root.add_child(dialogue_label)
+
+func _create_npc(npc_id: String, npc_name: String, position: Vector3, tint: Color, role: String) -> void:
+	var npc := Node3D.new()
+	npc.name = "NPC_" + npc_id
+	npc.position = position
+	add_child(npc)
+	var visual := CHARACTER_SCENE.instantiate() as Node3D
+	visual.scale = Vector3.ONE * 0.9
+	npc.add_child(visual)
+	var tag := Label3D.new()
+	tag.text = npc_name + "\n" + role
+	tag.position = Vector3(0, 2.15, 0)
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.font_size = 32
+	tag.modulate = tint.lightened(0.35)
+	npc.add_child(tag)
+	npc_nodes.append(npc)
+	npc_data.append({"id": npc_id, "name": npc_name, "node": npc})
+
+func _create_collectible(position: Vector3, item_name: String) -> void:
+	var item := MeshInstance3D.new()
+	item.name = item_name.replace(" ", "_")
+	item.position = position
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.65, 0.65, 0.65)
+	item.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color("#d39b45")
+	material.emission_enabled = true
+	material.emission = Color("#6b3d12")
+	item.material_override = material
+	add_child(item)
+	collectible_nodes.append(item)
+
+func _handle_interaction() -> void:
+	var nearest: Dictionary = {}
+	var nearest_distance := 999.0
+	for data in npc_data:
+		var npc: Node3D = data["node"]
+		var distance: float = player.global_position.distance_to(npc.global_position)
+		if distance < nearest_distance:
+			nearest_distance = distance
+			nearest = data
+	if not nearest.is_empty() and nearest_distance <= 3.2:
+		_talk_to_npc(String(nearest["id"]))
+	else:
+		_try_toggle_gate()
+
+func _talk_to_npc(npc_id: String) -> void:
+	var message := ""
+	if npc_id == "guard":
+		if quest_state == "guard_offer":
+			quest_state = "collect_crates"
+			message = "Kaptan Aric: Parkurda üç kayıp sandık var. Onları bul."
+		elif quest_state == "collect_crates":
+			message = "Kaptan Aric: Sandıkları bulmalısın. %d/3" % quest_progress
+		elif quest_state == "gate_task":
+			if gate_target_open:
+				quest_state = "merchant_task"
+				inventory["coins"] += 5
+				message = "Kaptan Aric: Kapı açıldı! Mira ile konuş."
+			else:
+				message = "Kaptan Aric: Önce güney kapısını aç."
+		else:
+			message = "Kaptan Aric: Yolun açık olsun."
+	elif npc_id == "merchant":
+		if quest_state == "merchant_task":
+			quest_state = "tower_task"
+			message = "Mira: Doğu kulesine ulaş ve Lina'ya haber ver."
+		else:
+			message = "Mira: Altınların: %d" % inventory["coins"]
+	else:
+		if quest_state == "tower_task":
+			quest_state = "complete"
+			inventory["coins"] += 20
+			message = "Lina: Kule güvenli. Görevi tamamladın, 20 altın aldın!"
+		else:
+			message = "Lina: Doğu kulesini bul."
+	_show_dialogue(message)
+	_update_quest_hud()
+	_save_game()
+
+func _update_adventure_systems(delta: float) -> void:
+	if dialogue_time_left > 0:
+		dialogue_time_left -= delta
+		if dialogue_time_left <= 0 and dialogue_label:
+			dialogue_label.visible = false
+	if quest_state == "collect_crates":
+		for item in collectible_nodes.duplicate():
+			if is_instance_valid(item) and player.global_position.distance_to(item.global_position) < 1.35:
+				item.queue_free()
+				collectible_nodes.erase(item)
+				quest_progress += 1
+				inventory["crates"] += 1
+				if quest_progress >= 3:
+					quest_state = "gate_task"
+					_show_dialogue("Sandıklar tamamlandı. Kaptan Aric'e dön.")
+				_update_quest_hud()
+				_save_game()
+	if quest_state == "tower_task" and player.global_position.distance_to(Vector3(5, 0, 5)) < 3:
+		_show_dialogue("Kuleye ulaştın. Lina ile konuş.")
+
+func _show_dialogue(message: String) -> void:
+	if dialogue_label:
+		dialogue_label.text = message
+		dialogue_label.visible = true
+		dialogue_time_left = 5.0
+
+func _update_quest_hud() -> void:
+	if not quest_label:
+		return
+	var objective := ""
+	match quest_state:
+		"guard_offer": objective = "Kaptan Aric ile konuş"
+		"collect_crates": objective = "Kayıp sandıkları bul: %d/3" % quest_progress
+		"gate_task": objective = "Kaptan Aric'e dön ve kapıyı aç"
+		"merchant_task": objective = "Mira Tüccar ile konuş"
+		"tower_task": objective = "Doğu kulesine ulaş ve Lina ile konuş"
+		"complete": objective = "Ana görev tamamlandı! Keşfetmeye devam et."
+	quest_label.text = "GÖREV\n%s\nAltın: %d | Sandık: %d" % [objective, inventory["coins"], inventory["crates"]]
+
+func _save_game() -> void:
+	if not player:
+		return
+	var data := {"quest_state": quest_state, "quest_progress": quest_progress, "inventory": inventory, "position": [player.global_position.x, player.global_position.y, player.global_position.z], "gate_open": gate_target_open}
+	var file := FileAccess.open(save_path, FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(data))
+
+func _load_game() -> void:
+	if not FileAccess.file_exists(save_path):
+		return
+	var file := FileAccess.open(save_path, FileAccess.READ)
+	if not file:
+		return
+	var data = JSON.parse_string(file.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY:
+		return
+	quest_state = String(data.get("quest_state", quest_state))
+	quest_progress = int(data.get("quest_progress", quest_progress))
+	inventory = data.get("inventory", inventory)
+	gate_target_open = bool(data.get("gate_open", gate_target_open))
+	_update_quest_hud()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F5:
+			_save_game()
+			_show_dialogue("Oyun kaydedildi.")
+		elif event.keycode == KEY_F9:
+			_load_game()
+			_show_dialogue("Kayıt yüklendi.")
