@@ -13,6 +13,13 @@ const AIR_ACCELERATION := 8.0
 const AIR_BRAKING := 1.0
 const ROLL_SPEED := 9.0
 const ROLL_DURATION := 0.42
+const MAX_STAMINA := 100.0
+const SPRINT_DRAIN_RATE := 24.0
+const STAMINA_REGEN_RATE := 18.0
+const STAMINA_REGEN_DELAY := 0.7
+const STANDING_CAPSULE_HEIGHT := 1.8
+const CROUCH_CAPSULE_HEIGHT := 1.05
+const CAPSULE_RADIUS := 0.34
 
 class MobileVirtualJoystick extends Control:
 	signal changed(value: Vector2)
@@ -88,6 +95,12 @@ var camera_pivot: Node3D
 var camera: Camera3D
 var joystick: MobileVirtualJoystick
 var controls_layer: CanvasLayer
+var stamina_bar: ProgressBar
+var stamina_value := MAX_STAMINA
+var stamina_regen_delay := 0.0
+var player_collision: CollisionShape3D
+var player_capsule: CapsuleShape3D
+var crouching := false
 var desktop_control_mode := false
 var camera_touch_finger := -1
 var camera_follow_speed := 12.0
@@ -122,14 +135,21 @@ func _physics_process(delta: float) -> void:
 	var active_move_input := _get_keyboard_move_input() if desktop_control_mode else move_input
 	var active_run_pressed := run_pressed or (desktop_control_mode and Input.is_key_pressed(KEY_SHIFT))
 	var active_crouch_pressed := crouch_pressed or (desktop_control_mode and Input.is_key_pressed(KEY_CTRL))
-	if roll_requested and on_floor_before_move and not active_crouch_pressed and active_move_input.length() > 0.15:
+	if active_crouch_pressed:
+		crouching = true
+	elif crouching and _can_stand():
+		crouching = false
+	_set_crouch_collision(crouching)
+	var sprinting := active_run_pressed and active_move_input.length() >= 0.82 and not crouching and stamina_value > 0.1
+	if roll_requested and on_floor_before_move and not crouching and active_move_input.length() > 0.15:
 		rolling = true
 		roll_time_left = ROLL_DURATION
 		jump_phase = ""
+		last_ground_animation = ""
 		_play_animation("Roll")
 	roll_requested = false
 
-	if jump_requested and on_floor_before_move and not active_crouch_pressed and not rolling:
+	if jump_requested and on_floor_before_move and not crouching and not rolling:
 		player.velocity.y = JUMP_VELOCITY
 		jump_horizontal_velocity = Vector3(player.velocity.x, 0.0, player.velocity.z)
 		jump_phase = "start"
@@ -155,9 +175,9 @@ func _physics_process(delta: float) -> void:
 		roll_time_left -= delta
 		if roll_time_left <= 0.0:
 			rolling = false
+			last_ground_animation = ""
 	else:
-		var sprinting := active_run_pressed and active_move_input.length() >= 0.82
-		var target_speed := CROUCH_SPEED if active_crouch_pressed else (SPRINT_SPEED if sprinting else (JOG_SPEED if active_run_pressed else WALK_SPEED))
+		var target_speed := CROUCH_SPEED if crouching else (SPRINT_SPEED if sprinting else (JOG_SPEED if active_run_pressed else WALK_SPEED))
 		var target_velocity := direction * target_speed
 		var acceleration := 20.0 if on_floor_before_move else AIR_ACCELERATION
 		if direction.length() > 0.08:
@@ -171,6 +191,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			player.velocity.x = move_toward(player.velocity.x, jump_horizontal_velocity.x, AIR_BRAKING * delta)
 			player.velocity.z = move_toward(player.velocity.z, jump_horizontal_velocity.z, AIR_BRAKING * delta)
+	_update_stamina(delta, sprinting)
 
 	player.move_and_slide()
 
@@ -189,7 +210,7 @@ func _physics_process(delta: float) -> void:
 		jump_phase = ""
 
 	if not rolling:
-		_update_locomotion_animation(active_move_input, active_run_pressed, active_crouch_pressed)
+		_update_locomotion_animation(active_move_input, active_run_pressed, crouching)
 	_update_camera(delta)
 
 func _build_world() -> void:
@@ -242,14 +263,14 @@ func _build_player() -> void:
 	player.floor_block_on_wall = true
 	add_child(player)
 
-	var capsule_collision := CollisionShape3D.new()
-	capsule_collision.name = "PlayerCollision"
-	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.34
-	capsule.height = 1.8
-	capsule_collision.shape = capsule
-	capsule_collision.position.y = 0.9
-	player.add_child(capsule_collision)
+	player_collision = CollisionShape3D.new()
+	player_collision.name = "PlayerCollision"
+	player_capsule = CapsuleShape3D.new()
+	player_capsule.radius = CAPSULE_RADIUS
+	player_capsule.height = STANDING_CAPSULE_HEIGHT
+	player_collision.shape = player_capsule
+	player_collision.position.y = STANDING_CAPSULE_HEIGHT * 0.5
+	player.add_child(player_collision)
 
 	model = CHARACTER_SCENE.instantiate() as Node3D
 	model.name = "CharacterVisual"
@@ -262,6 +283,25 @@ func _build_player() -> void:
 	else:
 		push_warning("No AnimationPlayer found inside the imported character GLB.")
 	_play_animation("Idle_Loop")
+
+func _set_crouch_collision(enabled: bool) -> void:
+	if not player_collision or not player_capsule:
+		return
+	var height := CROUCH_CAPSULE_HEIGHT if enabled else STANDING_CAPSULE_HEIGHT
+	if not is_equal_approx(player_capsule.height, height):
+		player_capsule.height = height
+		player_collision.position.y = height * 0.5
+
+func _can_stand() -> bool:
+	if not player or not player_collision:
+		return true
+	var space_state := get_world_3d().direct_space_state
+	var from := player.global_position + Vector3(0.0, CROUCH_CAPSULE_HEIGHT, 0.0)
+	var to := player.global_position + Vector3(0.0, STANDING_CAPSULE_HEIGHT, 0.0)
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	query.collision_mask = 1
+	query.exclude = [player.get_rid()]
+	return space_state.intersect_ray(query).is_empty()
 
 func _build_camera() -> void:
 	camera_pivot = Node3D.new()
@@ -309,6 +349,7 @@ func _build_controls() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_PASS
 	layer.add_child(root)
+	_build_stamina_ui(root)
 
 	joystick = MobileVirtualJoystick.new()
 	joystick.name = "MovementJoystick"
@@ -326,6 +367,31 @@ func _build_controls() -> void:
 	_add_hold_button(root, "⬇", Vector2(-205.0, -112.0), Vector2(-125.0, -32.0), false)
 	_add_jump_button(root)
 	_add_roll_button(root)
+
+func _build_stamina_ui(parent: Control) -> void:
+	stamina_bar = ProgressBar.new()
+	stamina_bar.name = "StaminaBar"
+	stamina_bar.min_value = 0.0
+	stamina_bar.max_value = MAX_STAMINA
+	stamina_bar.value = MAX_STAMINA
+	stamina_bar.show_percentage = false
+	stamina_bar.position = Vector2(28.0, 24.0)
+	stamina_bar.size = Vector2(220.0, 18.0)
+	stamina_bar.add_theme_stylebox_override("background", _control_style(Color(0.03, 0.05, 0.07, 0.72)))
+	stamina_bar.add_theme_stylebox_override("fill", _control_style(Color(0.2, 0.72, 0.38, 0.9)))
+	parent.add_child(stamina_bar)
+
+func _update_stamina(delta: float, sprinting: bool) -> void:
+	if sprinting:
+		stamina_value = maxf(stamina_value - SPRINT_DRAIN_RATE * delta, 0.0)
+		stamina_regen_delay = STAMINA_REGEN_DELAY
+	else:
+		stamina_regen_delay = maxf(stamina_regen_delay - delta, 0.0)
+		if stamina_regen_delay <= 0.0:
+			stamina_value = minf(stamina_value + STAMINA_REGEN_RATE * delta, MAX_STAMINA)
+	if stamina_bar:
+		stamina_bar.value = stamina_value
+		stamina_bar.modulate = Color(1.0, 0.65, 0.35) if stamina_value < 25.0 else Color.WHITE
 
 func _add_hold_button(parent: Control, symbol: String, top_left: Vector2, bottom_right: Vector2, is_run: bool) -> void:
 	var button := Button.new()
