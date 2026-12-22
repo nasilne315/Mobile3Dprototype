@@ -9,14 +9,16 @@ Godot 4 third-person Android character prototype.
 - Crouch keeps the character low and prevents standing under an obstacle.
 - Tap the up-arrow icon: jump with CharacterBody3D physics.
 - Tap the circular-arrow icon while moving: roll.
+- Tap the hand icon near the gate: interact and open/close the gate.
 - Sprint consumes stamina; the green bar at the top-left shows the current stamina.
 - Drag the upper/right screen area: rotate the third-person camera.
-- Desktop test: mouse drag rotates the camera, Space jumps and R rolls.
+- Desktop test: mouse drag rotates the camera, Space jumps, R rolls and E interacts.
 
 ## Character and world
 - Independent world root, static ground, and player CharacterBody3D.
 - Modular Kenney retro-medieval courtyard with tiled floor, perimeter walls, corner towers, gate, stairs and decorative props.
 - Side parkour lane with a raised wooden deck, stairs, railings, ladder prop and a crouch-only low tunnel.
+- The courtyard gate opens and closes through a proximity-based interaction.
 - 120 × 120 metre fallback ground with collision around the courtyard.
 - Acceleration/deceleration, direction-facing rotation, gravity, floor snapping and jump velocity.
 - Faster ground movement, preserved horizontal jump momentum and controllable air movement.

@@ -112,6 +112,11 @@ var camera_pivot: Node3D
 var camera: Camera3D
 var joystick: MobileVirtualJoystick
 var controls_layer: CanvasLayer
+var gate_node: Node3D
+var gate_closed_position := Vector3.ZERO
+var gate_open_position := Vector3.ZERO
+var gate_target_open := false
+var interact_requested := false
 var stamina_bar: ProgressBar
 var stamina_value := MAX_STAMINA
 var stamina_regen_delay := 0.0
@@ -147,6 +152,10 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player):
 		return
+	if interact_requested:
+		_try_toggle_gate()
+		interact_requested = false
+	_update_gate(delta)
 
 	var on_floor_before_move := player.is_on_floor()
 	var active_move_input := _get_keyboard_move_input() if desktop_control_mode else move_input
@@ -292,7 +301,9 @@ func _build_courtyard() -> void:
 		_add_environment_asset(courtyard, KENNEY_WALL_WINDOW, Vector3(-5.0, 0.0, z), asset_scale, Vector3(1.0, 1.0, 1.0))
 		_add_environment_asset(courtyard, KENNEY_WALL, Vector3(5.0, 0.0, z), asset_scale, Vector3(1.0, 1.0, 1.0))
 
-	_add_environment_asset(courtyard, KENNEY_WALL_DOOR, Vector3(0.0, 0.0, -5.0), asset_scale, Vector3(1.0, 1.0, 1.0))
+	gate_node = _add_environment_asset(courtyard, KENNEY_WALL_DOOR, Vector3(0.0, 0.0, -5.0), asset_scale, Vector3(1.0, 1.0, 1.0), 0.0, true)
+	gate_closed_position = gate_node.position
+	gate_open_position = gate_closed_position + Vector3(2.2, 0.0, 0.0)
 	for corner: Vector3 in [Vector3(-5.0, 0.0, -5.0), Vector3(5.0, 0.0, -5.0), Vector3(-5.0, 0.0, 5.0), Vector3(5.0, 0.0, 5.0)]:
 		_add_environment_asset(courtyard, KENNEY_TOWER, corner, 2.2, Vector3(1.1, 1.0, 1.1))
 
@@ -322,10 +333,22 @@ func _build_parkour() -> void:
 	_add_environment_asset(parkour, KENNEY_WALL_LOW, Vector3(1.0, 0.0, 0.0), 2.0, Vector3(1.0, 0.5, 1.0))
 	_add_environment_asset(parkour, KENNEY_WALL_LOW, Vector3(3.0, 0.0, 0.0), 2.0, Vector3(1.0, 0.5, 1.0))
 
-func _add_environment_asset(parent: Node3D, scene: PackedScene, position: Vector3, uniform_scale: float, collision_size: Vector3 = Vector3.ZERO, rotation_y: float = 0.0) -> void:
+func _try_toggle_gate() -> void:
+	if not gate_node or not player:
+		return
+	if player.global_position.distance_to(gate_node.global_position) <= 3.8:
+		gate_target_open = not gate_target_open
+
+func _update_gate(delta: float) -> void:
+	if not gate_node:
+		return
+	var target := gate_open_position if gate_target_open else gate_closed_position
+	gate_node.position = gate_node.position.lerp(target, 1.0 - exp(-8.0 * delta))
+
+func _add_environment_asset(parent: Node3D, scene: PackedScene, position: Vector3, uniform_scale: float, collision_size: Vector3 = Vector3.ZERO, rotation_y: float = 0.0, animated: bool = false) -> Node3D:
 	var body: Node3D
 	if collision_size != Vector3.ZERO:
-		body = StaticBody3D.new()
+		body = AnimatableBody3D.new() if animated else StaticBody3D.new()
 		var collision := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
 		shape.size = collision_size
@@ -340,6 +363,7 @@ func _add_environment_asset(parent: Node3D, scene: PackedScene, position: Vector
 	parent.add_child(body)
 	var visual := scene.instantiate() as Node3D
 	body.add_child(visual)
+	return body
 
 
 func _build_player() -> void:
@@ -457,6 +481,7 @@ func _build_controls() -> void:
 	_add_hold_button(root, "⬇", Vector2(-205.0, -112.0), Vector2(-125.0, -32.0), false)
 	_add_jump_button(root)
 	_add_roll_button(root)
+	_add_interact_button(root)
 
 func _build_stamina_ui(parent: Control) -> void:
 	stamina_bar = ProgressBar.new()
@@ -538,6 +563,23 @@ func _add_roll_button(parent: Control) -> void:
 	parent.add_child(button)
 	button.button_down.connect(func() -> void: roll_requested = true)
 
+func _add_interact_button(parent: Control) -> void:
+	var button := Button.new()
+	button.name = "InteractButton"
+	button.text = "✋"
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.anchor_top = 1.0
+	button.anchor_bottom = 1.0
+	button.position = Vector2(-205.0, -298.0)
+	button.size = Vector2(80.0, 64.0)
+	button.add_theme_font_size_override("font_size", 30)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_stylebox_override("normal", _control_style(Color(0.3, 0.22, 0.12, 0.84)))
+	button.add_theme_stylebox_override("pressed", _control_style(Color(0.62, 0.4, 0.16, 0.98)))
+	parent.add_child(button)
+	button.button_down.connect(func() -> void: interact_requested = true)
+
 func _control_style(color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
@@ -568,6 +610,8 @@ func _input(event: InputEvent) -> void:
 			jump_requested = true
 		elif event.keycode == KEY_R:
 			roll_requested = true
+		elif event.keycode == KEY_E:
+			interact_requested = true
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
